@@ -8,23 +8,6 @@
 
 namespace dyablo { 
 
-class ConfigMap_unchecked : public ConfigMap
-{
-public:
-  ConfigMap_unchecked( const ConfigMap& configMap )
-   : ConfigMap(configMap)
-  {}
-
-  template< typename T >
-  void set(const std::string& section, const std::string& name, const T& val)
-  {
-    value_container& v = _values[section][name];
-    v.value = Impl::to_string(val);
-    v.from_file = false;
-    v.used = true;
-  }
-};
-
 class IOManager_checkpoint : public IOManager
 {
 public: 
@@ -85,12 +68,13 @@ public:
 
     // Write .ini file
     {
-      ConfigMap_unchecked configMap_copy = pdata->configMap;
+      ConfigMap_container override_container("");
+      override_container.getValue( "run", "tstart", time);
+      override_container.getValue( "run", "iter_start", iter);
+      override_container.getValue<std::string>( "run", "initial_conditions", "restart" );
+      override_container.getValue( "restart", "filename", filename.str()+".h5");
 
-      configMap_copy.set( "run", "tstart", time); 
-      configMap_copy.set( "run", "iter_start", iter);
-      configMap_copy.set( "run", "initial_conditions", "restart" );
-      configMap_copy.set( "restart", "filename", filename.str()+".h5");
+      ConfigMap configMap_copy = pdata->configMap.override( std::move(override_container) );
 
       std::ofstream ini_file(filename.str()+".ini");
       configMap_copy.output(ini_file);

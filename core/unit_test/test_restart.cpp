@@ -215,7 +215,7 @@ void test_restart()
     int mpi_size = communicator.MPI_Comm_size();
     std::string ini_filename = std::string("restart_test_")+std::to_string(mpi_size)+"_0.ini";
     std::cout << "Load " << ini_filename << std::endl;
-    ConfigMap configMap = ConfigMap::broadcast_parameters( ini_filename );
+    ConfigMap configMap = ConfigMap_container::broadcast_parameters( ini_filename );
 
     int ndim = configMap.getValue<int>("mesh", "ndim", -1);
     BoundaryConditionType bxmin  = configMap.getValue<BoundaryConditionType>("mesh","boundary_type_xmin", BC_UNDEFINED);
