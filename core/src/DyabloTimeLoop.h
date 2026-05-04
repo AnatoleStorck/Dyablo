@@ -68,6 +68,19 @@ public:
 };
 
 /***
+ * Helper function to split ids specialized for particles
+ *
+ * E.g. ParticleUpdate_CIC:stars -> ("ParticleUpdate_CIC", "stars")
+ */
+std::pair<std::string, std::string> plugin_id2plugin_id_and_particles( const std::string& id ) {
+  size_t pos = id.find(':');
+  if( pos == std::string::npos )
+    return {id, "particles"};
+  else
+    return {id.substr(0,pos), id.substr(pos+1)};
+}
+
+/***
  * Contains information to determine is specific operations must be executed or not at each timestep
  * ( output, checkpoint, end, ... )
  ***/
@@ -294,9 +307,14 @@ public:
 
       for( std::string init_name : initial_conditions_ids )
       {
+        auto [init_name_base, array_name] = plugin_id2plugin_id_and_particles(init_name);
+        ConfigMap_container override_container("");
+        override_container.getValue<std::string>("particles", "current_array_name", array_name);
+        ConfigMap configMap_copy = configMap.override( std::move(override_container) );
+
         std::unique_ptr<InitialConditions> initial_conditions =
-          InitialConditionsFactory::make_instance(init_name,
-            configMap,
+          InitialConditionsFactory::make_instance(init_name_base,
+            configMap_copy,
             m_foreach_cell,
             timers);
         initial_conditions->init( U );
@@ -398,35 +416,36 @@ public:
         init_e_int_field( configMap );
     }
 
-    std::string particle_position_updater_id = configMap.getValue<std::string>("particles", "update_position", "none");
-    this->particle_position_updater = ParticleUpdateFactory::make_instance( particle_position_updater_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    const auto& make_and_push = [&]( const std::string& id, auto& container) {
+      const auto [id_base, array_name] = plugin_id2plugin_id_and_particles(id);
+      ConfigMap_container override_container("");
+      override_container.getValue<std::string>("particles", "current_array_name", array_name);
 
-    std::string particle_update_density_id = configMap.getValue<std::string>("particles", "update_density", "none");
-    this->particle_update_density = ParticleUpdateFactory::make_instance( particle_update_density_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+      ConfigMap configMap_copy = configMap.override( std::move(override_container) );
 
-    std::string particle_spawn_id = configMap.getValue<std::string>("particles", "spawn", "none");
-    this->particle_spawn = ParticleUpdateFactory::make_instance( particle_spawn_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
-
-    std::vector<std::string> particle_update_source_term_ids = configMap.getValue<std::vector<std::string>>("particles", "source_term", {});
-    for (auto particle_update_source_term_id: particle_update_source_term_ids) {
-      this->particle_source_updaters.push_back(ParticleUpdateFactory::make_instance( particle_update_source_term_id,
-        configMap,
-        m_foreach_cell,
+      container.push_back(ParticleUpdateFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
         timers
       ));
-    }
+    };
+
+    std::vector<std::string> particle_position_updater_ids = configMap.getValue<std::vector<std::string>>("particles", "update_position", {});
+    for (auto &particle_position_updater_id: particle_position_updater_ids)
+      make_and_push(particle_position_updater_id, this->particle_position_updaters);
+
+    std::vector<std::string> particle_update_density_ids = configMap.getValue<std::vector<std::string>>("particles", "update_density", {});
+    for (auto &particle_update_density_id: particle_update_density_ids)
+      make_and_push(particle_update_density_id, this->particle_update_densities);
+
+
+    std::vector<std::string> particle_spawn_ids = configMap.getValue<std::vector<std::string>>("particles", "spawn", {});
+    for (auto &particle_spawn_id: particle_spawn_ids)
+        make_and_push(particle_spawn_id, this->particle_spawns);
+
+    std::vector<std::string> particle_update_source_term_ids = configMap.getValue<std::vector<std::string>>("particles", "source_term", {});
+    for (auto &particle_update_source_term_id: particle_update_source_term_ids)
+      make_and_push(particle_update_source_term_id, this->particle_source_updaters);
 
     std::string mapUserData_id = configMap.getValue<std::string>("amr", "remap", "MapUserData_mean");
     this->mapUserData = MapUserDataFactory::make_instance( mapUserData_id,
@@ -457,9 +476,15 @@ public:
 
     std::vector<std::string> compute_dt_ids = configMap.getValue<std::vector<std::string>>("dt", "dt_kernel", {"Compute_dt_hydro"});
     DYABLO_ASSERT_HOST_RELEASE(compute_dt_ids.size() > 0, "dt_kernel should not be empty !");
-    for (auto compute_dt_id: compute_dt_ids) {
-      this->compute_dt.push_back(Compute_dtFactory::make_instance( compute_dt_id,
-        configMap,
+    for (auto &compute_dt_id: compute_dt_ids) {
+      const auto [compute_dt_id_base, array_name] = plugin_id2plugin_id_and_particles(compute_dt_id);
+      ConfigMap_container override_container("");
+      override_container.getValue<std::string>("particles", "current_array_name", array_name);
+
+      ConfigMap configMap_copy = configMap.override( std::move(override_container) );
+
+      this->compute_dt.push_back(Compute_dtFactory::make_instance( compute_dt_id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       ));
@@ -807,10 +832,11 @@ public:
     // Update gravity
     if( gravity_solver )
     {
-      if( particle_update_density )
+      if( particle_update_densities.size() > 0 )
       {
         U.new_fields({"rho_g"});
-        particle_update_density->update( U, m_scalar_data );
+        for (auto &particle_update_density : particle_update_densities)
+          particle_update_density->update( U, m_scalar_data );
 
         // Backup rho without projected particles
         U.move_field("rho_bak", "rho");
@@ -825,14 +851,15 @@ public:
       timers.get("MPI ghosts").stop();
 
       // Restore rho before projection (only if particle projection)
-      if( particle_update_density )
+      if( particle_update_densities.size() > 0 )
         U.move_field("rho", "rho_bak");
     }
 
     // Move particles
-    if( particle_position_updater )
+    if( particle_position_updaters.size() > 0 )
     {
-      particle_position_updater->update( U, m_scalar_data );
+      for (auto &updater : particle_position_updaters)
+        updater->update( U, m_scalar_data );
       U.distributeParticles("particles");
     }
 
@@ -909,10 +936,8 @@ public:
       }
     }
 
-    if( particle_spawn )
-    {
+    for (auto &particle_spawn : particle_spawns)
       particle_spawn->update( U, m_scalar_data );
-    }
 
     // Particle source terms
     for (auto &particle_source_updater : particle_source_updaters)
@@ -1016,7 +1041,9 @@ private:
   std::unique_ptr<HyperbolicUpdate> passive_scalars_update;
   bool has_mhd, is_glm; // TODO : remove this
   int ghost_count; // TODO : remove this
-  std::unique_ptr<ParticleUpdate> particle_position_updater, particle_update_density, particle_spawn;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_position_updaters;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_update_densities;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_spawns;
   std::unique_ptr<MapUserData> mapUserData;
   std::unique_ptr<IOManager> io_manager, io_manager_checkpoint;
   std::unique_ptr<GravitySolver> gravity_solver;

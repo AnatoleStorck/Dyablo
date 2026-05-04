@@ -16,6 +16,7 @@ public:
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
     timers(timers),
+    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name")),
     data{
       .xmin = configMap.getValue<real_t>("mesh", "xmin", 0.0),
       .xmax = configMap.getValue<real_t>("mesh", "xmax", 1.0),      
@@ -53,8 +54,8 @@ public:
     };
 
     auto Uin = U.getAccessor( {{"gx", IGX},{"gy", IGY},{"gz", IGZ}} );
-    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( "particles" );
-    UserData::ParticleAccessor Pdata = U.getParticleAccessor( "particles", {{"vx", IVX},{"vy", IVY},{"vz", IVZ}} );
+    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
+    UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"vx", IVX},{"vy", IVY},{"vz", IVZ}} );
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
@@ -146,6 +147,7 @@ private:
   ForeachCell& foreach_cell;
   ForeachParticle foreach_particle;
   Timers& timers;  
+  std::string particle_array_name;
 public: // Needed for nvcc
   struct Data {
     real_t xmin,xmax,ymin,ymax,zmin,zmax;

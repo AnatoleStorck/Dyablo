@@ -18,7 +18,8 @@ public:
           Timers& timers) 
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
-    timers(timers)
+    timers(timers),
+    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name"))
   {}
 
   ~ParticleUpdate_CIC_density() {}
@@ -44,8 +45,8 @@ public:
     };
 
     auto Uin = U.getAccessor( {{"rho", IRho}, {"rho_g", IRhoG}} );
-    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( "particles" );
-    UserData::ParticleAccessor Pdata = U.getParticleAccessor( "particles", {{"mass", IMass}} );
+    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
+    UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"mass", IMass}} );
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
@@ -143,7 +144,8 @@ public:
 private:
   ForeachCell& foreach_cell;
   ForeachParticle foreach_particle;
-  Timers& timers;  
+  Timers& timers;
+  std::string particle_array_name;
 };
 
 } // namespace dyablo

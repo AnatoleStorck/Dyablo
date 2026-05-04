@@ -19,7 +19,8 @@ public:
                                 Timers& timers )
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
-    cfl( configMap.getValue<real_t>("dt", "particle_cfl", 0.5) )
+    cfl( configMap.getValue<real_t>("dt", "particle_cfl", 0.5) ),
+    particle_array_name( configMap.getValue<std::string>("particles", "current_array_name") )
   {}
 
   void compute_dt( UserData& U, ScalarSimulationData& scalar_data )
@@ -44,8 +45,8 @@ public:
     };
     
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
-    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( "particles" );
-    UserData::ParticleAccessor Pdata = U.getParticleAccessor( "particles", {{"vx", IVX},{"vy", IVY},{"vz", IVZ}} );
+    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
+    UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"vx", IVX},{"vy", IVY},{"vz", IVZ}} );
 
     constexpr real_t small_v = 1.0e-10;
     using pos_t = Kokkos::Array<real_t, 3>;
@@ -84,6 +85,7 @@ private:
   ForeachParticle foreach_particle;
 
   real_t cfl;
+  std::string particle_array_name;
 };
 
 
