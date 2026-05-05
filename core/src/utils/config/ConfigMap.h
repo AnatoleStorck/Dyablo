@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <cassert>
 #include <list>
+#include <ranges>
 
 #include "utils/mpi/GlobalMpiSession.h"
 #include "utils/config/inih/ini.h"
@@ -554,10 +555,13 @@ protected:
   std::shared_ptr<ConfigMap_container> root;
   std::list<std::shared_ptr<ConfigMap_container>> overrides;
 
+  std::vector<std::string> _uids; // original_section→[new_section1, new_section2,...]
+
   /// ConfigMap cannot be copied to ensure default values are registered in original ConfigMap
   ConfigMap( const ConfigMap& ) = default;
 
 public:
+  ConfigMap( ConfigMap&& ) = default;
   ConfigMap( ConfigMap_container&& container )
     : root(std::make_shared<ConfigMap_container>( std::move(container) ))
   {
@@ -577,6 +581,12 @@ public:
   template< typename T >
   T getValue( std::string section, std::string name, const T& default_value )
   {
+    // If we have overriden sections, return the first `getValue`
+    for( auto uid : _uids | std::views::reverse ) {
+      if (root->hasValue( section + ":" + uid, name ))
+        return root->getValue<T>( section + ":" + uid, name );
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -588,6 +598,12 @@ public:
   template< typename T >
   T getValue( std::string section, std::string name)
   {
+    for( auto uid : _uids | std::views::reverse )
+    {
+      if (root->hasValue( section + ":" + uid, name ))
+        return root->getValue<T>( section + ":" + uid, name );
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -599,17 +615,28 @@ public:
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, const std::string& default_value_str)
   {
+    for( auto uid : _uids | std::views::reverse ) {
+      if ( root->hasValue(section + ":" + uid, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + uid, name, unit );
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
         return c->getValue_in_unit<Unit_t>( section, name, unit );
     }
+
     return root->getValue_in_unit<Unit_t>( section, name, unit, default_value_str );
   }
 
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, real_t default_value)
   {
+    for( auto uid : _uids | std::views::reverse ) {
+      if ( root->hasValue(section + ":" + uid, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + uid, name, unit );
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -621,6 +648,12 @@ public:
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit)
   {
+    for( auto uid : _uids | std::views::reverse )
+    {
+      if (root->hasValue(section + ":" + uid, name))
+        return root->getValue_in_unit<Unit_t>(section + ":" + uid, name, unit);
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -632,6 +665,12 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name)
   {
+    for( auto uid : _uids | std::views::reverse )
+    {
+      if (root->hasValue(section + ":" + uid, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + uid, name);
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -643,8 +682,13 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name, const std::string& default_value_str)
   {
+    for( auto uid : _uids | std::views::reverse ) {
+      if( root->hasValue(section + ":" + uid, name) ) 
+        return root->getValue_in_code_unit<Unit_t>( section + ":" + uid, name );
+    }
+
     for( auto& c : overrides )
-    {
+    {      
       if( c->hasValue( section, name ) )
         return c->getValue_in_code_unit<Unit_t>( section, name );
     }
@@ -654,8 +698,14 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name, real_t default_value)
   {
-    for( auto& c : overrides )
+    for( auto uid : _uids | std::views::reverse )
     {
+      if( root->hasValue(section + ":" + uid, name) )
+        return root->getValue_in_code_unit<Unit_t>( section + ":" + uid, name );
+    }
+
+    for( auto& c : overrides )
+    {      
       if( c->hasValue( section, name ) )
         return c->getValue_in_code_unit<Unit_t>( section, name );
     }
@@ -664,6 +714,12 @@ public:
 
   bool hasValue( std::string section, std::string name )
   {
+    for( auto uid : _uids | std::views::reverse )
+    {
+      if( root->hasValue(section + ":" + uid, name) )
+        return true;
+    }
+
     for( auto& c : overrides )
     {
       if( c->hasValue( section, name ) )
@@ -681,5 +737,16 @@ public:
       o << "# Overrides" << std::endl;
       c->output(o);
     }
+  }
+
+  ConfigMap with_uid( const std::string uid ) {
+    ConfigMap res ( *this );
+    res._uids.push_back(uid);
+    return res;
+  }
+
+  /// Create a copy that shares the same root (so getValue defaults are registered in the original)
+  ConfigMap clone() const {
+    return ConfigMap( *this );
   }
 };

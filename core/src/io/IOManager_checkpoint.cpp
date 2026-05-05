@@ -17,7 +17,7 @@ public:
                 Timers& timers )
     : pdata(new Data
       {
-        configMap,
+        configMap.clone(),
         foreach_cell.get_amr_mesh(), 
         timers,
         configMap.getValue<std::string>("output", "outputDir", "./"),
@@ -82,7 +82,7 @@ public:
   }
 
   struct Data{ 
-    const ConfigMap& configMap;
+    ConfigMap configMap;
     AMRmesh& pmesh;
     Timers& timers;
     std::string outputDir, outputPrefix;

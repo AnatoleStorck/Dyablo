@@ -19,12 +19,12 @@ public:
   : foreach_cell    ( foreach_cell ),
     foreach_particle( foreach_cell.get_amr_mesh(), configMap ),
     timers          ( timers ),
-    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name")),
-    eta_SNII        ( configMap.getValue<real_t>("star_feedback:" + particle_array_name, "eta_SNII", 0.1) ),
-    yield_SNII      ( configMap.getValue<real_t>("star_feedback:" + particle_array_name, "yield_SNII", 0.1) ),
-    E_SNII_physical ( configMap.getValue_in_code_unit<Units::Energy>("star_feedback:" + particle_array_name, "E_SNII", "1e51 erg") ),
-    M_SNII_physical ( configMap.getValue_in_code_unit<Units::Mass>  ("star_feedback:" + particle_array_name, "M_SNII", "10 Msun") ),
-    t_SNII_physical ( configMap.getValue_in_code_unit<Units::Time>  ("star_feedback:" + particle_array_name, "t_SNII", "10 Myr") ),
+    particle_array_name(configMap.getValue<std::string>("star_feedback", "array_name")),
+    eta_SNII        ( configMap.getValue<real_t>("star_feedback", "eta_SNII", 0.1) ),
+    yield_SNII      ( configMap.getValue<real_t>("star_feedback", "yield_SNII", 0.1) ),
+    E_SNII_physical ( configMap.getValue_in_code_unit<Units::Energy>("star_feedback", "E_SNII", "1e51 erg") ),
+    M_SNII_physical ( configMap.getValue_in_code_unit<Units::Mass>  ("star_feedback", "M_SNII", "10 Msun") ),
+    t_SNII_physical ( configMap.getValue_in_code_unit<Units::Time>  ("star_feedback", "t_SNII", "10 Myr") ),
     cosmology       ( configMap.getValue<bool>("cosmology", "active", false) )
   {
   }

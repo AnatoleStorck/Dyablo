@@ -24,15 +24,15 @@ public:
   : //foreach_cell(foreach_cell),
     foreach_particle( foreach_cell.get_amr_mesh(), configMap ),
     gamma0(configMap.getValue<real_t>("hydro", "gamma0", 1.4)),
-    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name")),
-    npart(configMap.getValue<int>("simple_particles:" + particle_array_name, "npart", 1)),
+    particle_array_name(configMap.getValue<std::string>("simple_particles", "array_name")),
+    npart(configMap.getValue<int>("simple_particles", "npart", 1)),
     px( "px", npart ), py( "py", npart ), pz( "pz", npart ), 
-    attribute_names(configMap.getValue< std::vector<std::string> >("simple_particles:" + particle_array_name, "attributes", {"vx","vy","vz","mass"})),
+    attribute_names(configMap.getValue< std::vector<std::string> >("simple_particles", "attributes", {"vx","vy","vz","mass"})),
     attribute_values( "attributes", npart, attribute_names.size() )
   {    
     auto parse_array = [&](const Kokkos::View<double*>& a, const std::string& var)
     {
-      std::vector<double> values = configMap.getValue< std::vector<double> >("simple_particles:" + particle_array_name, var, {});
+      std::vector<double> values = configMap.getValue< std::vector<double> >("simple_particles", var, {});
       int nb_values = std::max((int)values.size(),npart); // Select at most npart values from .ini
 
       // Create unmanaged view to copy vector

@@ -69,10 +69,10 @@ public:
     timers(timers),
     policy_params(Policy_Params::from_configMap(configMap)),
     cosmology( configMap.getValue<bool>("cosmology", "active", false) ),
-    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name")),
-    rho_threshold_physical( configMap.getValue_in_code_unit<Units::Density>("star_formation:"+particle_array_name, "density_threshold", "10 proton_mass/cm**3") ),
+    particle_array_name(configMap.getValue<std::string>("star_formation", "array_name")),
+    rho_threshold_physical( configMap.getValue_in_code_unit<Units::Density>("star_formation", "density_threshold", "10 proton_mass/cm**3") ),
     P_over_rho_threshold_physical(
-      configMap.getValue_in_code_unit<Units::Temperature>("star_formation:"+particle_array_name, "temperature_threshold", "1e4 K") *
+      configMap.getValue_in_code_unit<Units::Temperature>("star_formation", "temperature_threshold", "1e4 K") *
       Units::constant_to_code_units(Units::KBOLTZ() / Units::PROTON_MASS())
     ),
     rho_m([&]() {
@@ -83,7 +83,7 @@ public:
         return 0.0;
 
       // How much above the mean matter density should the threshold be?
-      const real_t Delta = configMap.getValue<real_t>("star_formation:"+particle_array_name, "mean_overdensity_threshold", 200);
+      const real_t Delta = configMap.getValue<real_t>("star_formation", "mean_overdensity_threshold", 200);
 
       // Compute mean matter density
       const auto H0 = configMap.getValue_in_code_unit<Inv_Time>("cosmology", "H0");
@@ -93,7 +93,7 @@ public:
 
       return rhoc * omegam * Delta;
     }()),
-    epsilon_star    ( configMap.getValue<real_t>("star_formation:"+particle_array_name, "epsilon_star") ),
+    epsilon_star    ( configMap.getValue<real_t>("star_formation", "epsilon_star") ),
     seed            ( 100 ),
     rand_pool       ( seed*GlobalMpiSession::get_comm_world().MPI_Comm_rank()+1)
   {

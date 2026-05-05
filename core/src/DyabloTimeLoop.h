@@ -67,18 +67,18 @@ public:
   }
 };
 
-/***
- * Helper function to split ids specialized for particles
- *
- * E.g. ParticleUpdate_CIC:stars -> ("ParticleUpdate_CIC", "stars")
- */
-std::pair<std::string, std::string> plugin_id2plugin_id_and_particles( const std::string& id ) {
-  size_t pos = id.find(':');
-  if( pos == std::string::npos )
-    return {id, "particles"};
-  else
-    return {id.substr(0,pos), id.substr(pos+1)};
+std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
+  size_t pos = raw_id.find(':');
+  if( pos == std::string::npos ) {
+    return {raw_id, configMap.clone()};
+  } else {
+    std::string id = raw_id.substr(0,pos);
+    std::string uid = raw_id.substr(pos+1);
+    return {id, configMap.with_uid( uid )};
+  }
 }
+
+
 
 /***
  * Contains information to determine is specific operations must be executed or not at each timestep
@@ -307,10 +307,7 @@ public:
 
       for( std::string init_name : initial_conditions_ids )
       {
-        auto [init_name_base, array_name] = plugin_id2plugin_id_and_particles(init_name);
-        ConfigMap_container override_container("");
-        override_container.getValue<std::string>("particles", "current_array_name", array_name);
-        ConfigMap configMap_copy = configMap.override( std::move(override_container) );
+        auto [init_name_base, configMap_copy] = getPluginIdAndConfigMap(init_name, configMap);
 
         std::unique_ptr<InitialConditions> initial_conditions =
           InitialConditionsFactory::make_instance(init_name_base,
@@ -356,22 +353,28 @@ public:
     this->m_loadbalance_coherent_levels = configMap.getValue<int>("amr", "loadbalance_coherent_levels", 3);
 
     std::string gravity_solver_id = configMap.getValue<std::string>("gravity", "solver", "none");
-    this->gravity_solver = GravitySolverFactory::make_instance( gravity_solver_id,
-        configMap,
-        m_foreach_cell,
-        timers
-      );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(gravity_solver_id, configMap);
+      this->gravity_solver = GravitySolverFactory::make_instance( id_base,
+          configMap_copy,
+          m_foreach_cell,
+          timers
+        );
+    }
     if( this->gravity_solver )
       m_gravity_type = configMap.getValue<GravityType>("gravity", "gravity_type", GRAVITY_NONE);
     else
       m_gravity_type = GRAVITY_NONE;
 
     std::string gravity_update_id = configMap.getValue<std::string>("gravity", "hydro_update", m_gravity_type==GRAVITY_NONE?"none":"HydroUpdate_gravity");
-    this->gravity_update = HyperbolicUpdateFactory::make_instance( gravity_update_id,
-        configMap,
-        m_foreach_cell,
-        timers
-      );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(gravity_update_id, configMap);
+      this->gravity_update = HyperbolicUpdateFactory::make_instance( id_base,
+          configMap_copy,
+          m_foreach_cell,
+          timers
+        );
+    }
 
     this->m_iteration_handler = std::make_unique<IterationHandler>(configMap, m_scalar_data);
 
@@ -394,11 +397,14 @@ public:
 
 
 
-    this->godunov_updater = HyperbolicUpdateFactory::make_instance( godunov_updater_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(godunov_updater_id, configMap);
+      this->godunov_updater = HyperbolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
+        timers
+      );
+    }
 
     // Dual-energy formulation : the Hydro states carry the internal energy e_int.
     // Create it if it does not exist, and initialize it to E_tot - E_kin unless it comes from a restart.
@@ -417,11 +423,7 @@ public:
     }
 
     const auto& make_and_push = [&]( const std::string& id, auto& container) {
-      const auto [id_base, array_name] = plugin_id2plugin_id_and_particles(id);
-      ConfigMap_container override_container("");
-      override_container.getValue<std::string>("particles", "current_array_name", array_name);
-
-      ConfigMap configMap_copy = configMap.override( std::move(override_container) );
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(id, configMap);
 
       container.push_back(ParticleUpdateFactory::make_instance( id_base,
         configMap_copy,
@@ -448,17 +450,21 @@ public:
       make_and_push(particle_update_source_term_id, this->particle_source_updaters);
 
     std::string mapUserData_id = configMap.getValue<std::string>("amr", "remap", "MapUserData_mean");
-    this->mapUserData = MapUserDataFactory::make_instance( mapUserData_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(mapUserData_id, configMap);
+      this->mapUserData = MapUserDataFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
+        timers
+      );
+    }
 
     std::string iomanager_id = configMap.getValue<std::string>("output", "backend", "IOManager_hdf5");
     if( m_enable_output )
     {
-      this->io_manager = IOManagerFactory::make_instance( iomanager_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(iomanager_id, configMap);
+      this->io_manager = IOManagerFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
@@ -467,8 +473,9 @@ public:
     std::string iomanager_checkpoint_id = configMap.getValue<std::string>("output", "checkpoint", "IOManager_checkpoint");
     if( m_enable_checkpoint )
     {
-      this->io_manager_checkpoint = IOManagerFactory::make_instance( iomanager_checkpoint_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(iomanager_checkpoint_id, configMap);
+      this->io_manager_checkpoint = IOManagerFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
@@ -477,11 +484,7 @@ public:
     std::vector<std::string> compute_dt_ids = configMap.getValue<std::vector<std::string>>("dt", "dt_kernel", {"Compute_dt_hydro"});
     DYABLO_ASSERT_HOST_RELEASE(compute_dt_ids.size() > 0, "dt_kernel should not be empty !");
     for (auto &compute_dt_id: compute_dt_ids) {
-      const auto [compute_dt_id_base, array_name] = plugin_id2plugin_id_and_particles(compute_dt_id);
-      ConfigMap_container override_container("");
-      override_container.getValue<std::string>("particles", "current_array_name", array_name);
-
-      ConfigMap configMap_copy = configMap.override( std::move(override_container) );
+      auto [compute_dt_id_base, configMap_copy] = getPluginIdAndConfigMap(compute_dt_id, configMap);
 
       this->compute_dt.push_back(Compute_dtFactory::make_instance( compute_dt_id_base,
         configMap_copy,
@@ -509,8 +512,9 @@ public:
 
     std::string viscosity_updater_id = configMap.getValue<std::string>("viscosity", "update", "none");
     if (viscosity_updater_id != "none") {
-      this->viscosity_updater = ParabolicUpdateFactory::make_instance( viscosity_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(viscosity_updater_id, configMap);
+      this->viscosity_updater = ParabolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers,
         PARABOLIC_VISCOSITY
@@ -518,8 +522,9 @@ public:
     }
     std::string tc_updater_id = configMap.getValue<std::string>("thermal_conduction", "update", "none");
     if (tc_updater_id != "none") {
-      this->thermal_conduction_updater = ParabolicUpdateFactory::make_instance( tc_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(tc_updater_id, configMap);
+      this->thermal_conduction_updater = ParabolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers,
         PARABOLIC_THERMAL_CONDUCTION
@@ -528,8 +533,9 @@ public:
 
     std::vector<std::string> source_updater_ids = configMap.getValue<std::vector<std::string>>("source_terms", "updates", {});
     for (auto source_updater_id: source_updater_ids) {
-      this->source_updaters.push_back(SourceUpdateFactory::make_instance( source_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(source_updater_id, configMap);
+      this->source_updaters.push_back(SourceUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       ));
@@ -537,8 +543,9 @@ public:
 
     std::string rad_updater_id = configMap.getValue<std::string>("rad", "update", "none");
     if (rad_updater_id != "none") {
-      this->rad_updater = HyperbolicUpdateFactory::make_instance( rad_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_updater_id, configMap);
+      this->rad_updater = HyperbolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers);
     }
