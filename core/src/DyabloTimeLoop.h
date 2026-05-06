@@ -67,13 +67,34 @@ public:
   }
 };
 
-std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
+/***
+ * Helper function to parse plugin id with optional uid (format : "id:uid")
+ * and return corresponding {plugin_id, uid} pair
+ */
+std::pair<std::string, std::string> getPluginIdAndUid( const std::string& raw_id ) {
   size_t pos = raw_id.find(':');
   if( pos == std::string::npos ) {
-    return {raw_id, configMap.clone()};
+    return {raw_id, ""};
   } else {
     std::string id = raw_id.substr(0,pos);
     std::string uid = raw_id.substr(pos+1);
+    return {id, uid};
+  }
+}
+
+/***
+ * Helper function to parse plugin id with optional uid (format : "id:uid")
+ * and return corresponding {plugin_id, ConfigMap} pair.
+ * 
+ * The ConfigMap is overriden so that accessing [section].var
+ * will first look for [section:uid].var before looking for [section].var 
+ * in original configMap.
+ */
+std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
+  const auto [id, uid] = getPluginIdAndUid( raw_id );
+  if( uid.empty() ) {
+    return {id, configMap.clone()};
+  } else {
     return {id, configMap.with_uid( uid )};
   }
 }
@@ -541,13 +562,28 @@ public:
       ));
     }
 
-    std::string rad_updater_id = configMap.getValue<std::string>("rad", "update", "none");
-    if (rad_updater_id != "none") {
-      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_updater_id, configMap);
-      this->rad_updater = HyperbolicUpdateFactory::make_instance( id_base,
-        configMap_copy,
-        m_foreach_cell,
-        timers);
+    {
+      std::vector<std::string> rad_updaters_ids = configMap.getValue<std::vector<std::string>>("rad", "update", {});
+      std::set<std::string> all_groups;
+      for (auto rad_updater_id: rad_updaters_ids) {
+        auto [_id_base, uid] = getPluginIdAndUid(rad_updater_id);
+
+        auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_updater_id, configMap);
+        this->rad_updaters.push_back({
+          uid,
+          HyperbolicUpdateFactory::make_instance( id_base,
+            configMap_copy,
+            m_foreach_cell,
+          timers)
+        });
+        std::string group_name = uid.empty() ? "rad" : (uid);
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find(group_name) == all_groups.end(), "Multiple rad updaters have the same uid=`" << group_name << "`. Please provide different uid." );
+        all_groups.insert(group_name);
+      }
+
+      // Make sure none is called `rad`, unless there is only one
+      if (all_groups.size() > 1)
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find("rad") == all_groups.end(), "Multiple rad updaters defined but one of them has empty uid. Please provide a uid for each rad updater." );
     }
 
 
@@ -821,11 +857,12 @@ public:
       fields_to_exchange.push_back("gphi");
     }
 
-    if( this->rad_updater ){
-      fields_to_exchange.push_back("e_rad");
-      fields_to_exchange.push_back("fx_rad");
-      fields_to_exchange.push_back("fy_rad");
-      fields_to_exchange.push_back("fz_rad");
+    for (auto &[uid, rad_updater] : rad_updaters) {
+      const std::string suffix = (uid.empty() ? "" : "_" + uid);
+      fields_to_exchange.push_back("e_rad" + suffix);
+      fields_to_exchange.push_back("fx_rad" + suffix);
+      fields_to_exchange.push_back("fy_rad" + suffix);
+      fields_to_exchange.push_back("fz_rad" + suffix);
     }
 
     if (n_passive_scalars > 0)
@@ -839,7 +876,7 @@ public:
     // Update gravity
     if( gravity_solver )
     {
-      if( particle_update_densities.size() > 0 )
+      if( !particle_update_densities.empty() )
       {
         U.new_fields({"rho_g"});
         for (auto &particle_update_density : particle_update_densities)
@@ -858,12 +895,12 @@ public:
       timers.get("MPI ghosts").stop();
 
       // Restore rho before projection (only if particle projection)
-      if( particle_update_densities.size() > 0 )
+      if( !particle_update_densities.empty() )
         U.move_field("rho", "rho_bak");
     }
 
     // Move particles
-    if( particle_position_updaters.size() > 0 )
+    if( !particle_position_updaters.empty() )
     {
       for (auto &updater : particle_position_updaters)
         updater->update( U, m_scalar_data );
@@ -893,9 +930,14 @@ public:
 
       godunov_updater->update( U, m_scalar_data );
 
-      if( rad_updater )
-      {
-        U.new_fields({"e_rad_next", "fx_rad_next", "fy_rad_next", "fz_rad_next"});
+      for (auto &[uid, rad_updater] : rad_updaters) {
+        const std::string suffix = (uid.empty() ? "" : "_" + uid);
+        U.new_fields({
+          "e_rad" + suffix + "_next",
+          "fx_rad" + suffix + "_next",
+          "fy_rad" + suffix + "_next",
+          "fz_rad" + suffix + "_next"
+        });
         rad_updater->update( U, m_scalar_data );
       }
 
@@ -930,12 +972,13 @@ public:
         if (this->is_glm)
           U.move_field( "psi", "psi_next" );
       }
-      if(rad_updater)
-      {
-        U.move_field( "e_rad", "e_rad_next" );
-        U.move_field( "fx_rad", "fx_rad_next" );
-        U.move_field( "fy_rad", "fy_rad_next" );
-        U.move_field( "fz_rad", "fz_rad_next" );
+
+      for (auto &[uid, rad_updater] : rad_updaters) {
+        const std::string suffix = (uid.empty() ? "" : "_" + uid);
+        U.move_field( "e_rad" + suffix, "e_rad" + suffix + "_next" );
+        U.move_field( "fx_rad" + suffix, "fx_rad" + suffix + "_next" );
+        U.move_field( "fy_rad" + suffix, "fy_rad" + suffix + "_next" );
+        U.move_field( "fz_rad" + suffix, "fz_rad" + suffix + "_next" );
       }
       if ( n_passive_scalars > 0 ) {
         for (auto &name : passive_scalars_names)
@@ -1044,7 +1087,7 @@ private:
   std::vector<std::unique_ptr<Compute_dt>> compute_dt;
   std::unique_ptr<RefineCondition> refine_condition;
   std::unique_ptr<HyperbolicUpdate> godunov_updater;
-  std::unique_ptr<HyperbolicUpdate> rad_updater;
+  std::vector<std::pair<std::string, std::unique_ptr<HyperbolicUpdate>>> rad_updaters;
   std::unique_ptr<HyperbolicUpdate> passive_scalars_update;
   bool has_mhd, is_glm; // TODO : remove this
   int ghost_count; // TODO : remove this
