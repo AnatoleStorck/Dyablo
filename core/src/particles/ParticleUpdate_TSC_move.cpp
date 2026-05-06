@@ -16,7 +16,7 @@ public:
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
     timers(timers),
-    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name")),
+    particle_array_name(configMap.getValue<std::string>("tsc_move", "array_name", "particles")),
     data{
       .xmin = configMap.getValue<real_t>("mesh", "xmin", 0.0),
       .xmax = configMap.getValue<real_t>("mesh", "xmax", 1.0),      

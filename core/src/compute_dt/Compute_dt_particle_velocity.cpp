@@ -20,7 +20,7 @@ public:
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
     cfl( configMap.getValue<real_t>("dt", "particle_cfl", 0.5) ),
-    particle_array_name( configMap.getValue<std::string>("particles", "current_array_name") )
+    particle_array_name( configMap.getValue<std::string>("Compute_dt_particle_velocity", "array_name", "particles") )
   {}
 
   void compute_dt( UserData& U, ScalarSimulationData& scalar_data )

@@ -15,7 +15,7 @@ public:
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
     timers(timers),
-    particle_array_name(configMap.getValue<std::string>("particles", "current_array_name"))
+    particle_array_name(configMap.getValue<std::string>("ngp_density", "array_name", "particles"))
   {}
 
   ~ParticleUpdate_NGP_density() {}
