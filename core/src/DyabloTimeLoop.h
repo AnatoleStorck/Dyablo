@@ -241,6 +241,21 @@ public:
       configMap.getValue<std::vector<std::string>>("run", "initial_conditions", {hydro_problem});
     }   
 
+    // Passive scalars
+    // Needs to be first so that n_passive_scalars is defined for the policies
+    std::string passive_scalars_update_id = configMap.getValue<std::string>("passive_scalars", "update", "none");
+    passive_scalars_names = configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names", {});
+    n_passive_scalars = configMap.getValue<int>("run", "n_passive_scalars", passive_scalars_names.size());
+    if (n_passive_scalars == 0 && passive_scalars_update_id != "none") {
+      std::cout << "WARNING : passive_scalars/update is not none but n_passive_scalars=0 ! Deactivating passive-scalars update" << std::endl;
+      passive_scalars_update_id = "none";
+    }
+    this->passive_scalars_update = HyperbolicUpdateFactory::make_instance( passive_scalars_update_id,
+      configMap,
+      m_foreach_cell,
+      timers
+    );
+    
 
     timers.get("initial_conditions").start();
     // Get initial conditions ids
@@ -468,6 +483,8 @@ public:
       for(const std::string &id : source_updater_ids )
         std::cout << "`" << id << "` ";
       std::cout << std::endl;
+      if (n_passive_scalars > 0)
+        std::cout << "Passive scalars in simulation : " << n_passive_scalars << std::endl;
       std::cout << "##########################" << std::endl;
     }
  
@@ -764,6 +781,14 @@ public:
         rad_updater->update( U, m_scalar_data );
       }
 
+      if (passive_scalars_update && n_passive_scalars > 0) {
+        std::set<std::string> passive_set;
+        for (auto &name: passive_scalars_names)
+          passive_set.insert(name + "_next");
+        U.new_fields(passive_set);
+        passive_scalars_update->update(U,m_scalar_data);
+      }
+
       if(gravity_update)
         gravity_update->update( U, m_scalar_data );
 
@@ -794,6 +819,10 @@ public:
         U.move_field( "fx_rad", "fx_rad_next" ); 
         U.move_field( "fy_rad", "fy_rad_next" ); 
         U.move_field( "fz_rad", "fz_rad_next" );
+      }
+      if ( n_passive_scalars > 0 ) {
+        for (auto &name : passive_scalars_names)
+          U.move_field( name, name + "_next");
       }
     }
 
@@ -885,6 +914,7 @@ private:
   std::unique_ptr<RefineCondition> refine_condition;
   std::unique_ptr<HyperbolicUpdate> godunov_updater;
   std::unique_ptr<HyperbolicUpdate> rad_updater;
+  std::unique_ptr<HyperbolicUpdate> passive_scalars_update;
   bool has_mhd, is_glm; // TODO : remove this
   int ghost_count; // TODO : remove this
   std::unique_ptr<ParticleUpdate> particle_position_updater, particle_update_density;
@@ -898,6 +928,9 @@ private:
   std::unique_ptr<ParabolicUpdate> thermal_conduction_updater;
   std::unique_ptr<ParabolicUpdate> viscosity_updater;
   std::vector<std::unique_ptr<SourceUpdate>> source_updaters;
+
+  int n_passive_scalars;
+  std::vector<std::string> passive_scalars_names;
 
   Timers timers;
 };
