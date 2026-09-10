@@ -26,6 +26,7 @@ private:
 
   std::vector<std::string> passive_scalars_list;
   int n_passive_scalars;
+  int max_vector_size;
 
 public:
   HyperbolicUpdate_passive_scalars(
@@ -44,6 +45,7 @@ public:
   {
     passive_scalars_list = configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names");
     n_passive_scalars = passive_scalars_list.size();
+    max_vector_size = configMap.getValue<int>("passive_scalars", "max_vector_size", 256);
   }
 
   void update( UserData& U, ScalarSimulationData& scalar_data)
@@ -69,11 +71,10 @@ public:
       */
     std::vector<FieldAccessor::FieldInfo> Uin_ps_fields;
     std::vector<FieldAccessor::FieldInfo> Uout_ps_fields;
-    constexpr int VECTOR_SIZE = 128;
-    int n_ite = std::ceil(n_passive_scalars / VECTOR_SIZE);
+    int n_ite = std::ceil(n_passive_scalars / max_vector_size);
     for (int sub_ite=0; sub_ite < n_ite; sub_ite++) {
-      int start_ps_id = sub_ite * VECTOR_SIZE;
-      int end_ps_id   = std::min(n_passive_scalars, start_ps_id + VECTOR_SIZE);
+      int start_ps_id = sub_ite * max_vector_size;
+      int end_ps_id   = std::min(n_passive_scalars, start_ps_id + max_vector_size);
       int n_passive_scalars = end_ps_id - start_ps_id;
 
       std::cout << "Getting " << n_passive_scalars << " passive scalars" << std::endl;
