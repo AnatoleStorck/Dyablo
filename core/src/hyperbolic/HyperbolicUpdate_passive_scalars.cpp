@@ -60,64 +60,44 @@ public:
 
     Policy policy{ policy_params, scalar_data };
     bool slope_enabled = this->slope_enabled;
+    int ndim = this->ndim;
 
     FieldAccessor Uin = policy.getUin(U);
 
+    enum FluxVarIndex : int {
+      IFlux_UL,
+      IFlux_UR,
+      IFlux_VL,
+      IFlux_VR,
+      IFlux_WL,
+      IFlux_WR
+    };
+   
+    std::vector<FieldAccessor::FieldInfo> UFlux_fields {
+      {{"Flux_uL", IFlux_UL},
+       {"Flux_uR", IFlux_UR},
+       {"Flux_vL", IFlux_VL},
+       {"Flux_vR", IFlux_VR}}
+    };
+    std::set<std::string> field_names{"Flux_uL", "Flux_uR", "Flux_vL", "Flux_vR"};
+  
+    if (ndim == 3) {
+      field_names.insert({"Flux_wL", "Flux_wR"});
+      UFlux_fields.push_back({"Flux_wL", IFlux_WL});
+      UFlux_fields.push_back({"Flux_wR", IFlux_WR});
+    }
+      
+
+    U.new_fields(field_names);
+    auto Uflux = U.getAccessor(UFlux_fields);
+
     timers.get("HyperbolicUpdate_passive_scalars").start();
 
-    /** 
-      * "Vectoring" this to avoid the problem of FieldAccessor limit
-      * and to avoid overloading the GPU
-      */
-    std::vector<FieldAccessor::FieldInfo> Uin_ps_fields;
-    std::vector<FieldAccessor::FieldInfo> Uout_ps_fields;
-    int n_ite = std::ceil(n_passive_scalars / max_vector_size);
-    for (int sub_ite=0; sub_ite < n_ite; sub_ite++) {
-      int start_ps_id = sub_ite * max_vector_size;
-      int end_ps_id   = std::min(n_passive_scalars, start_ps_id + max_vector_size);
-      int n_passive_scalars = end_ps_id - start_ps_id;
-
-      std::cout << "Getting " << n_passive_scalars << " passive scalars" << std::endl;
-    
-      Uin_ps_fields.clear();
-      Uout_ps_fields.clear();
-      for (int i=0; i < n_passive_scalars; ++i) {
-        std::string field_name = passive_scalars_list[start_ps_id + i];
-        Uin_ps_fields.push_back({field_name, i});
-        Uout_ps_fields.push_back({field_name+"_next", i});
-      }
-
-      std::cout << "Confirming : Uin_ps_fields.size() = " << Uin_ps_fields.size() << std::endl;
-
-      FieldAccessor Uin_ps  = U.getAccessor(Uin_ps_fields);
-      FieldAccessor Uout_ps = U.getAccessor(Uout_ps_fields);
-
-      real_t dt = scalar_data.get<real_t>("dt");
-      int ndim = this->ndim;
-
-      // Setting passive scalar density to 0 by default
-      foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::init",
-        Uout_ps.getShape(),
-        KOKKOS_LAMBDA(const CellIndex &iCell) 
+    // Calculating fluxes by solving Riemann problem at interfaces
+    foreach_cell.foreach_cell("HydroUpdate_passive_scalars::flux_storage", 
+      Uflux.getShape(),
+      KOKKOS_LAMBDA(const CellIndex &iCell) 
       {
-        for (int i=0; i < n_passive_scalars; ++i)
-          Uout_ps.at(iCell, i) = Uin_ps.at(iCell, i);
-      });
-
-      // Setting the ghosts to 0 to accumulate fluxes
-      foreach_cell.foreach_ghost_cell( "HydroUpdate_passive_scalars::init_ghosts",
-        Uout_ps.getShape(),
-        KOKKOS_LAMBDA(const CellIndex &iCell) 
-      {
-        for (int i=0; i < n_passive_scalars; ++i)
-          Uout_ps.at(iCell, i) = 0.0;
-      });
-
-      // Now updating
-      foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::update", 
-        Uin_ps.getShape(), 
-        KOKKOS_LAMBDA(const CellIndex& iCell)
-      { 
         ForeachCell::SearchMode_neighbor search_neighbor( cellmetadata.getLightOctree(), ForeachCell::SearchMode_neighbor::CLOSEST );
 
         // Return Slope at position iCell
@@ -170,9 +150,8 @@ public:
           ConsState uC = policy.getConsState( Uin, iCell );
           PrimState qC0 = policy.consToPrim(uC);
           PrimState slope_C = get_slope(iCell, dir);
-          real_t size_C = cellmetadata.getCellSize(iCell)[dir];
-
-          real_t dim_fac = (ndim == 2 ? 0.5 : 0.25);
+          
+          FluxVarIndex id_cur_flux = static_cast<FluxVarIndex>(dir*2);
 
           // Compute left side flux
           {
@@ -182,10 +161,10 @@ public:
             off_m[dir] = -1;
             const CellIndex iCell_m = iCell.getNeighbor(off_m, search_neighbor);
             int Ldiff = iCell_m.level_diff();
+
             if (Ldiff >= 0) 
             { 
               ConsState uL;
-              real_t size_L = size_C * (1.0 + 0.5 * Ldiff);
               if (iCell_m.is_boundary())
                 uL = policy.getBoundaryValue( Uin, iCell_m, cellmetadata );
               else 
@@ -198,25 +177,14 @@ public:
 
               // Solving
               real_t fluxL = policy.riemann_solver(qL, qC, dir).rho;
-              for (int i=0; i < n_passive_scalars; ++i) {
-                real_t rho = (fluxL < 0 || iCell_m.is_boundary() 
-                            ? Uin_ps.at(iCell,   i)
-                            : Uin_ps.at(iCell_m, i)); 
-                real_t drho = rho * fluxL * dt / size_C;
-                Kokkos::atomic_add(&Uout_ps.at(iCell, i), drho);
-
-                // Adding flux to the neighbor if it is bigger
-                if (Ldiff == 1) 
-                {
-                  real_t drho_n = fluxL * rho * - dim_fac * dt / size_L;
-                  Kokkos::atomic_add(&Uout_ps.at(iCell_m, i), drho_n);
-                }
-              }
+                Uflux.at(iCell, id_cur_flux) = fluxL;
             } // If smaller we skip
           }
 
           // Compute right side flux
           {      
+            id_cur_flux = static_cast<FluxVarIndex>(dir*2+1);
+
             PrimState qC = qC0 + 0.5 * slope_C;
 
             offset_t off_p{}; 
@@ -227,7 +195,6 @@ public:
             if (Rdiff >= 0) 
             {
               ConsState uR;
-              real_t size_R = size_C * (1.0 + 0.5 * Rdiff);
               if (iCell_p.is_boundary())
                 uR = policy.getBoundaryValue( Uin, iCell_p, cellmetadata );
               else
@@ -241,17 +208,130 @@ public:
 
               // Solving
               real_t fluxR = policy.riemann_solver(qC, qR, dir).rho;
+              Uflux.at(iCell, id_cur_flux) = fluxR;
+            }
+          } 
+        };
+
+        process_dir(iCell, IX);
+        process_dir(iCell, IY);
+        if (ndim == 3)
+          process_dir(iCell, IZ);
+      });
+
+ 
+    
+    /** 
+      * "Vectoring" this to avoid the problem of FieldAccessor limit
+      * and to avoid overloading the GPU
+      */
+    std::vector<FieldAccessor::FieldInfo> Uin_ps_fields;
+    std::vector<FieldAccessor::FieldInfo> Uout_ps_fields;
+    int n_ite = std::ceil(n_passive_scalars / max_vector_size);
+    for (int sub_ite=0; sub_ite < n_ite; sub_ite++) {
+      int start_ps_id = sub_ite * max_vector_size;
+      int end_ps_id   = std::min(n_passive_scalars, start_ps_id + max_vector_size);
+      int n_passive_scalars = end_ps_id - start_ps_id;
+
+      std::cout << "Getting " << n_passive_scalars << " passive scalars" << std::endl;
+    
+      Uin_ps_fields.clear();
+      Uout_ps_fields.clear();
+      for (int i=0; i < n_passive_scalars; ++i) {
+        std::string field_name = passive_scalars_list[start_ps_id + i];
+        Uin_ps_fields.push_back({field_name, i});
+        Uout_ps_fields.push_back({field_name+"_next", i});
+      }
+
+      FieldAccessor Uin_ps  = U.getAccessor(Uin_ps_fields);
+      FieldAccessor Uout_ps = U.getAccessor(Uout_ps_fields);
+      real_t dt = scalar_data.get<real_t>("dt");
+
+
+      // Setting passive scalar density to 0 by default
+      foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::init",
+        Uout_ps.getShape(),
+        KOKKOS_LAMBDA(const CellIndex &iCell) 
+      {
+        for (int i=0; i < n_passive_scalars; ++i)
+          Uout_ps.at(iCell, i) = Uin_ps.at(iCell, i);
+      });
+
+      // Setting the ghosts to 0 to accumulate fluxes
+      foreach_cell.foreach_ghost_cell( "HydroUpdate_passive_scalars::init_ghosts",
+        Uout_ps.getShape(),
+        KOKKOS_LAMBDA(const CellIndex &iCell) 
+      {
+        for (int i=0; i < n_passive_scalars; ++i)
+          Uout_ps.at(iCell, i) = 0.0;
+      });
+
+      // Now updating
+      foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::update", 
+        Uin_ps.getShape(), 
+        KOKKOS_LAMBDA(const CellIndex& iCell)
+      { 
+        ForeachCell::SearchMode_neighbor search_neighbor( cellmetadata.getLightOctree(), ForeachCell::SearchMode_neighbor::CLOSEST );
+
+        auto process_dir = [&](const CellIndex &iCell, ComponentIndex3D dir) {
+          real_t size_C = cellmetadata.getCellSize(iCell)[dir];
+
+          real_t dim_fac = (ndim == 2 ? 0.5 : 0.25);
+          FluxVarIndex id_cur_flux = static_cast<FluxVarIndex>(dir*2);
+
+          // Compute left side flux
+          {
+            offset_t off_m{}; 
+            off_m[dir] = -1;
+            const CellIndex iCell_m = iCell.getNeighbor(off_m, search_neighbor);
+            int Ldiff = iCell_m.level_diff();
+            if (Ldiff >= 0) 
+            { 
+              const real_t fluxL = Uflux.at(iCell, id_cur_flux);
+
               for (int i=0; i < n_passive_scalars; ++i) {
-                real_t rho = (fluxR > 0 || iCell_p.is_boundary() 
-                            ? Uin_ps.at(iCell,   i)
-                            : Uin_ps.at(iCell_p, i)); 
-                real_t drho = -rho * fluxR * dt / size_C;
+                const real_t rho = (fluxL < 0 || iCell_m.is_boundary() 
+                                  ? Uin_ps.at(iCell,   i)
+                                  : Uin_ps.at(iCell_m, i)); 
+                const real_t drho = rho * fluxL * dt / size_C;
+                Kokkos::atomic_add(&Uout_ps.at(iCell, i), drho);
+
+                // Adding flux to the neighbor if it is bigger
+                if (Ldiff == 1) 
+                {
+                  const real_t size_L = size_C * (1.0 + 0.5 * Ldiff);
+                  const real_t drho_n = fluxL * rho * - dim_fac * dt / size_L;
+                  Kokkos::atomic_add(&Uout_ps.at(iCell_m, i), drho_n);
+                }
+              }
+            } // If smaller we skip
+          }
+
+          // Compute right side flux
+          {      
+            id_cur_flux = static_cast<FluxVarIndex>(dir*2+1);
+
+            offset_t off_p{}; 
+            off_p[dir] = 1;
+            const CellIndex iCell_p = iCell.getNeighbor(off_p, search_neighbor);
+
+            int Rdiff = iCell_p.level_diff();
+            if (Rdiff >= 0) 
+            {
+              // Solving
+              const real_t fluxR = Uflux.at(iCell, id_cur_flux);
+              for (int i=0; i < n_passive_scalars; ++i) {
+                const real_t rho = (fluxR > 0 || iCell_p.is_boundary() 
+                                  ? Uin_ps.at(iCell,   i)
+                                  : Uin_ps.at(iCell_p, i)); 
+                const real_t drho = -rho * fluxR * dt / size_C;
                 Kokkos::atomic_add(&Uout_ps.at(iCell, i), drho);
                 
                 // Adding flux to the neighbor if it is bigger
                 if (Rdiff == 1) 
                 {
-                  real_t drho_n = fluxR * rho * dim_fac * dt / size_R;
+                  const real_t size_R = size_C * (1.0 + 0.5 * Rdiff);
+                  const real_t drho_n = fluxR * rho * dim_fac * dt / size_R;
                   Kokkos::atomic_add(&Uout_ps.at(iCell_p, i), drho_n);
                 }
               }
@@ -275,6 +355,10 @@ public:
     
     }
     timers.get("HyperbolicUpdate_passive_scalars").stop();
+
+    // Removing additional fields from memory
+    for (auto &fn: field_names)
+      U.delete_field(fn);
   }
 
 };
