@@ -773,6 +773,14 @@ public:
           U.new_fields({"psi_next"});
       }
 
+      if ( n_passive_scalars > 0 ) 
+      {
+        std::set<std::string> passive_set;
+        for (auto &name: passive_scalars_names)
+          passive_set.insert(name + "_next");
+        U.new_fields(passive_set);
+      }
+
       godunov_updater->update( U, m_scalar_data );
 
       if( rad_updater )
@@ -781,11 +789,8 @@ public:
         rad_updater->update( U, m_scalar_data );
       }
 
-      if (passive_scalars_update && n_passive_scalars > 0) {
-        std::set<std::string> passive_set;
-        for (auto &name: passive_scalars_names)
-          passive_set.insert(name + "_next");
-        U.new_fields(passive_set);
+      if (passive_scalars_update && n_passive_scalars > 0) 
+      {        
         passive_scalars_update->update(U,m_scalar_data);
       }
 
