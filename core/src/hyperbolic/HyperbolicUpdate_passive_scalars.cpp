@@ -98,7 +98,8 @@ public:
       Uflux.getShape(),
       KOKKOS_LAMBDA(const CellIndex &iCell) 
       {
-        ForeachCell::SearchMode_neighbor search_neighbor( cellmetadata.getLightOctree(), ForeachCell::SearchMode_neighbor::CLOSEST );
+        const auto& lmesh = cellmetadata.getLightOctree();
+        ForeachCell::SearchMode_neighbor search_neighbor( lmesh, ForeachCell::SearchMode_neighbor::CLOSEST );
 
         // Return Slope at position iCell
         auto get_slope = [&](const CellIndex &iCell, ComponentIndex3D dir) { 
@@ -113,7 +114,7 @@ public:
               u = policy.getBoundaryValue(Uin, iCell_n, cellmetadata);
             else if (level_diff < 0) {
               int subcell_count = 
-              foreach_smaller_neighbor(ndim, iCell_n, off, search_neighbor,
+              foreach_smaller_neighbor_scattered(ndim, iCell_n, off, lmesh,
                 [&](const CellIndex& iCell_neigh) {
                   ConsState uloc = policy.getConsState(Uin, iCell_neigh);
                   u += uloc;
@@ -227,7 +228,7 @@ public:
       */
     std::vector<FieldAccessor::FieldInfo> Uin_ps_fields;
     std::vector<FieldAccessor::FieldInfo> Uout_ps_fields;
-    int n_ite = std::ceil(n_passive_scalars / max_vector_size);
+    int n_ite = std::ceil((float)n_passive_scalars / max_vector_size);
     for (int sub_ite=0; sub_ite < n_ite; sub_ite++) {
       int start_ps_id = sub_ite * max_vector_size;
       int end_ps_id   = std::min(n_passive_scalars, start_ps_id + max_vector_size);
