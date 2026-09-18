@@ -13,18 +13,6 @@ struct HyperbolicPolicy_State_passive_scalar : public State_t
 {
   constexpr static int max_scalars = N_passive_scalars;
 
-  static std::vector<UserData::FieldAccessor::FieldInfo> getFieldsInfo()
-  {
-    auto fields_info = State_t::getFieldsInfo();
-    int nvars = fields_info.size();
-    for (int i=0; i < max_scalars; ++i) {
-      std::ostringstream oss;
-      oss << "rho_scalar_" << i;
-      fields_info.push_back({oss.str(), nvars + i});
-    }
-    return fields_info;
-  } 
-
   real_t rho_scalar[max_scalars];
 };
 
@@ -76,7 +64,7 @@ concept PassiveScalar_policy =
 requires (const Policy_t& p, const typename Policy_t::PrimState& q, ComponentIndex3D dir, real_t& ustar) 
 {
   // riemann solver must allow to extract ustar
-  // -> p.riemann_solver(q, q, dir, ustar);
+  // -> p.riemann_solver(qL, qR, dir, ustar);
   typename Policy_has_riemann_solver_ustar<Policy_t>;  
 };
 
@@ -89,6 +77,7 @@ private:
   using CellIndex = BasePolicy::CellIndex;
 
 protected:
+  std::vector<std::string> passive_scalars_list;
   int nscalars;
   using BasePrimState = BasePolicy::PrimState;
   using BaseConsState = BasePolicy::ConsState;
@@ -100,39 +89,52 @@ public:
   struct Params 
   {
     BasePolicy::Params hydro_params;
-    int nscalars;
+    std::vector<std::string> passive_scalars_list;
   };
 
   static Params getParams( ConfigMap& configMap )
   {
     return Params{
       .hydro_params = BasePolicy::getParams(configMap),
-      .nscalars = configMap.getValue<int>("run",  "n_passive_scalars"),
+      .passive_scalars_list = configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names"),
     };
   }
 
   HyperbolicPolicy_passive_scalars_impl( const Params& params, const ScalarSimulationData& scalar_data )
   : BasePolicy(params.hydro_params, scalar_data),
-    nscalars( params.nscalars )
+    passive_scalars_list( params.passive_scalars_list ),
+    nscalars( params.passive_scalars_list.size() )
   {
     DYABLO_ASSERT_HOST_RELEASE(
-      params.nscalars <= N_passive_scalars, 
-      "Number of passive scalars (" << params.nscalars << ") is larger than maximum allowed (" << N_passive_scalars << ")"
+      nscalars <= N_passive_scalars, 
+      "Number of passive scalars (" << nscalars << ") is larger than maximum allowed (" << N_passive_scalars << ")"
     ); 
   }
 
   FieldAccessor getUin( UserData& U ) const
   {
-    auto Uin_fieldinfo = ConsState::getFieldsInfo();
-    return U.getAccessor( Uin_fieldinfo );
+    auto fieldinfo = BasePolicy::ConsState::getFieldsInfo();
+    int nvars = fieldinfo.size();
+    for ( int i=0; i<this->passive_scalars_list.size(); i++ ) 
+    {
+      const std::string name = this->passive_scalars_list[i];
+      fieldinfo.push_back({name, nvars + i});
+    }
+    return U.getAccessor( fieldinfo );
   }
 
   FieldAccessor getUout( UserData& U ) const
   {
-    auto Uout_fieldinfo = ConsState::getFieldsInfo();
-    for (auto &v: Uout_fieldinfo)
+    auto fieldinfo = BasePolicy::ConsState::getFieldsInfo();
+    int nvars = fieldinfo.size();
+    for ( int i=0; i<this->passive_scalars_list.size(); i++ ) 
+    {
+      const std::string name = this->passive_scalars_list[i];
+      fieldinfo.push_back({name, nvars + i});
+    }
+    for (auto &v: fieldinfo)
       v.name += "_next";
-    return U.getAccessor( Uout_fieldinfo );
+    return U.getAccessor( fieldinfo );
   }
 
   template < typename Array_t >
@@ -231,19 +233,7 @@ public:
                               const CellMetaData  &metadata) const 
   {
     ConsState boundary_value = {BasePolicy::getBoundaryValue(static_cast<const BasePolicy&>(policy.get_impl()), U, iCell_boundary, metadata)};
-    CellIndex iCell_inside;
-    typename CellIndex::offset_t offset;   
-    iCell_boundary.getBoundaryPosAndOffset(iCell_inside, offset);  
-    auto sign = [](int x){return (x>0)-(x<0);}; 
-    typename CellIndex::offset_t symmetric_offset {
-      (int16_t)(-offset[IX] + sign(offset[IX])), 
-      (int16_t)(-offset[IY] + sign(offset[IY])), 
-      (int16_t)(-offset[IZ] + sign(offset[IZ]))
-    };  
-    CellIndex iCell_sym = iCell_inside + symmetric_offset;
-    ConsState u_sym = policy.getConsState( U, iCell_sym );    
-    for (int i=0; i < nscalars; ++i)
-      boundary_value.rho_scalar[i] = u_sym.rho_scalar[i];
+    // passive scalars are never accessed out of domain
     return boundary_value;
   }
 
