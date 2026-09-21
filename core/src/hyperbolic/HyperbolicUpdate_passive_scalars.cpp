@@ -233,8 +233,6 @@ public:
       int start_ps_id = sub_ite * max_vector_size;
       int end_ps_id   = std::min(n_passive_scalars, start_ps_id + max_vector_size);
       int n_passive_scalars = end_ps_id - start_ps_id;
-
-      std::cout << "Getting " << n_passive_scalars << " passive scalars" << std::endl;
     
       Uin_ps_fields.clear();
       Uout_ps_fields.clear();
