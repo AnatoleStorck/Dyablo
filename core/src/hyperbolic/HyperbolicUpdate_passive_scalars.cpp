@@ -298,7 +298,7 @@ public:
                 // Adding flux to the neighbor if it is bigger
                 if (Ldiff == 1) 
                 {
-                  const real_t size_L = size_C * (1.0 + 0.5 * Ldiff);
+                  const real_t size_L = size_C * 2.0;
                   const real_t drho_n = fluxL * rho * - dim_fac * dt / size_L;
                   Kokkos::atomic_add(&Uout_ps.at(iCell_m, i), drho_n);
                 }
@@ -329,7 +329,7 @@ public:
                 // Adding flux to the neighbor if it is bigger
                 if (Rdiff == 1) 
                 {
-                  const real_t size_R = size_C * (1.0 + 0.5 * Rdiff);
+                  const real_t size_R = size_C * 2.0;
                   const real_t drho_n = fluxR * rho * dim_fac * dt / size_R;
                   Kokkos::atomic_add(&Uout_ps.at(iCell_p, i), drho_n);
                 }
