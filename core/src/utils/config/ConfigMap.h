@@ -555,21 +555,34 @@ protected:
   std::shared_ptr<ConfigMap_container> root;
   std::list<std::shared_ptr<ConfigMap_container>> overrides;
 
-  std::vector<std::string> _uids; // original_section→[new_section1, new_section2,...]
+  std::string suffix_section;
 
   /// ConfigMap cannot be copied to ensure default values are registered in original ConfigMap
   ConfigMap( const ConfigMap& ) = default;
 
 public:
   ConfigMap( ConfigMap&& ) = default;
-  ConfigMap( ConfigMap_container&& container )
-    : root(std::make_shared<ConfigMap_container>( std::move(container) ))
+  ConfigMap( ConfigMap_container&& container, std::string suffix_section )
+    : root(std::make_shared<ConfigMap_container>( std::move(container) )),
+      suffix_section(suffix_section)
   {
     ConfigMap_container::print_config() = this->getValue<bool>( "ini", "print_config", ConfigMap_container::print_config() );
     // Call twice to actually print config for ini/print_config if needed
     ConfigMap_container::print_config() = this->getValue<bool>( "ini", "print_config", ConfigMap_container::print_config() );
     ConfigMap_container::convert_units() = this->getValue<bool>( "ini", "convert_units", ConfigMap_container::convert_units() );
   }
+
+  ConfigMap( ConfigMap_container&& container )
+    : ConfigMap( std::move(container), "" )
+  {}
+
+  ConfigMap( ConfigMap&& parent, std::string suffix_section )
+     : ConfigMap( std::move(parent) )
+  { this->suffix_section = suffix_section; }
+
+  ConfigMap( const ConfigMap& parent, std::string suffix_section )
+     : ConfigMap( parent )
+  { this->suffix_section = suffix_section; }
 
   ConfigMap override( ConfigMap_container&& overrides ) const
   {
@@ -582,9 +595,10 @@ public:
   T getValue( std::string section, std::string name, const T& default_value )
   {
     // If we have overriden sections, return the first `getValue`
-    for( auto uid : _uids | std::views::reverse ) {
-      if (root->hasValue( section + ":" + uid, name ))
-        return root->getValue<T>( section + ":" + uid, name );
+    if (!suffix_section.empty()) {
+      std::cout << "Trying to get " << section << ":" << suffix_section << "/" << name << std::endl;
+      if (root->hasValue( section + ":" + suffix_section, name ))
+        return root->getValue<T>( section + ":" + suffix_section, name );
     }
 
     for( auto& c : overrides )
@@ -598,10 +612,9 @@ public:
   template< typename T >
   T getValue( std::string section, std::string name)
   {
-    for( auto uid : _uids | std::views::reverse )
-    {
-      if (root->hasValue( section + ":" + uid, name ))
-        return root->getValue<T>( section + ":" + uid, name );
+    if (!suffix_section.empty()) {
+      if (root->hasValue( section + ":" + suffix_section, name ))
+        return root->getValue<T>( section + ":" + suffix_section, name );
     }
 
     for( auto& c : overrides )
@@ -615,9 +628,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, const std::string& default_value_str)
   {
-    for( auto uid : _uids | std::views::reverse ) {
-      if ( root->hasValue(section + ":" + uid, name) )
-        return root->getValue_in_unit<Unit_t>( section + ":" + uid, name, unit );
+    if (!suffix_section.empty()) {
+      if ( root->hasValue(section + ":" + suffix_section, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + suffix_section, name, unit );
     }
 
     for( auto& c : overrides )
@@ -632,9 +645,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, real_t default_value)
   {
-    for( auto uid : _uids | std::views::reverse ) {
-      if ( root->hasValue(section + ":" + uid, name) )
-        return root->getValue_in_unit<Unit_t>( section + ":" + uid, name, unit );
+    if (!suffix_section.empty()) {
+      if ( root->hasValue(section + ":" + suffix_section, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + suffix_section, name, unit );
     }
 
     for( auto& c : overrides )
@@ -648,10 +661,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit)
   {
-    for( auto uid : _uids | std::views::reverse )
-    {
-      if (root->hasValue(section + ":" + uid, name))
-        return root->getValue_in_unit<Unit_t>(section + ":" + uid, name, unit);
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_unit<Unit_t>(section + ":" + suffix_section, name, unit);
     }
 
     for( auto& c : overrides )
@@ -665,10 +677,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name)
   {
-    for( auto uid : _uids | std::views::reverse )
-    {
-      if (root->hasValue(section + ":" + uid, name))
-        return root->getValue_in_code_unit<Unit_t>(section + ":" + uid, name);
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
     }
 
     for( auto& c : overrides )
@@ -682,9 +693,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name, const std::string& default_value_str)
   {
-    for( auto uid : _uids | std::views::reverse ) {
-      if( root->hasValue(section + ":" + uid, name) ) 
-        return root->getValue_in_code_unit<Unit_t>( section + ":" + uid, name );
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
     }
 
     for( auto& c : overrides )
@@ -698,10 +709,9 @@ public:
   template<typename Unit_t>
   real_t getValue_in_code_unit(std::string section, std::string name, real_t default_value)
   {
-    for( auto uid : _uids | std::views::reverse )
-    {
-      if( root->hasValue(section + ":" + uid, name) )
-        return root->getValue_in_code_unit<Unit_t>( section + ":" + uid, name );
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
     }
 
     for( auto& c : overrides )
@@ -714,9 +724,8 @@ public:
 
   bool hasValue( std::string section, std::string name )
   {
-    for( auto uid : _uids | std::views::reverse )
-    {
-      if( root->hasValue(section + ":" + uid, name) )
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
         return true;
     }
 
@@ -740,8 +749,7 @@ public:
   }
 
   ConfigMap with_uid( const std::string uid ) {
-    ConfigMap res ( *this );
-    res._uids.push_back(uid);
+    ConfigMap res ( *this, uid );
     return res;
   }
 
