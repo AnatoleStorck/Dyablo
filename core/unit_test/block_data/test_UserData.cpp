@@ -217,7 +217,7 @@ void test_accessor_conversions()
   // Dynamic accessor from UserData, VarIndex in a different order than fields_info
   {
     VarIndex PX_d = (VarIndex)2, PY_d = (VarIndex)0, PZ_d = (VarIndex)1;
-    auto U_dynamic = U.getAccessor<DYNAMIC_FIELD_COUNT>( { {"px",PX_d}, {"py",PY_d}, {"pz",PZ_d} } );
+    auto U_dynamic = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( { {"px",PX_d}, {"py",PY_d}, {"pz",PZ_d} } );
     EXPECT_EQ( 3, U_dynamic.nbFields() );
     EXPECT_EQ( 0, count_position_errors( foreach_cell, U.getShape(), U_dynamic, PX_d, PY_d, PZ_d ) );
 
