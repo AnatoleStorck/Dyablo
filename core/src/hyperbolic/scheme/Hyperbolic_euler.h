@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "hyperbolic/policy/HyperbolicPolicy_base.h"
+#include "misc/Dyablo_assert.h"
 #include "mpi/GhostCommunicator_partial_blocks.h"
 #include "foreach_cell/ForeachCell_utils.h"
 #include "states/State_Ops.h"
@@ -20,6 +21,12 @@ using PatchArray = ForeachCell::CellArray_patch;
 }// namespace dyablo
 
 namespace dyablo {
+
+template<typename S>
+concept has_rho = requires(S s)
+{
+  {s.rho} -> std::same_as<real_t&>;
+};
 
 namespace impl{
 namespace {
@@ -56,7 +63,8 @@ public:
     ndim(configMap.getValue<int>("mesh", "ndim", 3)),
     smallr( configMap.getValue<real_t>("hydro","smallr", 1e-10) ),
     smallp( configMap.getValue<real_t>("hydro","smallp", 1e-10) ),
-    slope_enabled( configMap.getValue<bool>("hydro","slope_enabled", true) )
+    slope_enabled( configMap.getValue<bool>("hydro","slope_enabled", true) ),
+    store_rho_fluxes( configMap.getValue<bool>("hydro","store_rho_fluxes", false) )
   { }
 
   /**
@@ -70,10 +78,44 @@ public:
     real_t dt = scalar_data.get<real_t>("dt");
     int ndim = this->ndim;
     bool slope_enabled = this->slope_enabled;
+    bool store_rho_fluxes = this->store_rho_fluxes;
+
+    DYABLO_ASSERT_HOST_RELEASE(! (store_rho_fluxes && !has_rho<ConsState>) , "Can't enable store_rho_fluxes if rho is not in ConsState")
 
     const Policy policy( this->policy_params, scalar_data ); 
     Timers& timers = this->timers; 
     ForeachCell& foreach_cell = this->foreach_cell;
+
+    enum FluxVarIndex : int {
+      IFlux_UL,
+      IFlux_UR,
+      IFlux_VL,
+      IFlux_VR,
+      IFlux_WL,
+      IFlux_WR
+    };
+   
+    FieldAccessor Urho_flux;
+    if( has_rho<ConsState> && store_rho_fluxes )
+    {
+      std::vector<FieldAccessor::FieldInfo> UFlux_fields {
+        {{"Flux_uL", IFlux_UL},
+        {"Flux_uR", IFlux_UR},
+        {"Flux_vL", IFlux_VL},
+        {"Flux_vR", IFlux_VR}}
+      };
+      std::set<std::string> field_names{"Flux_uL", "Flux_uR", "Flux_vL", "Flux_vR"};
+    
+      if (ndim == 3) {
+        field_names.insert({"Flux_wL", "Flux_wR"});
+        UFlux_fields.push_back({"Flux_wL", IFlux_WL});
+        UFlux_fields.push_back({"Flux_wR", IFlux_WR});
+      }
+
+      U.new_fields(field_names);
+
+      Urho_flux = U.getAccessor(UFlux_fields);
+    }
 
     FieldAccessor Uin = policy.getUin(U);
     FieldAccessor Uout = policy.getUout(U);
@@ -333,6 +375,26 @@ public:
             }
           } 
 
+          if constexpr ( has_rho<decltype(fluxL)> )
+            if(store_rho_fluxes)
+            {
+              if(dir==IX)
+              {
+                Urho_flux.at(iCell_Uout, IFlux_UL) = fluxL.rho;
+                Urho_flux.at(iCell_Uout, IFlux_UR) = fluxR.rho;
+              }
+              else if(dir==IY)
+              {
+                Urho_flux.at(iCell_Uout, IFlux_VL) = fluxL.rho;
+                Urho_flux.at(iCell_Uout, IFlux_VR) = fluxR.rho;
+              }
+              else if(dir==IZ)
+              {
+                Urho_flux.at(iCell_Uout, IFlux_WL) = fluxL.rho;
+                Urho_flux.at(iCell_Uout, IFlux_WR) = fluxR.rho;
+              }
+            }
+
           ConsState du = (fluxL-fluxR) * (dt / size_C);
           return du;
         };
@@ -381,6 +443,7 @@ private:
   int ndim;
   real_t smallr, smallp;
   bool slope_enabled;
+  bool store_rho_fluxes;
 };
 
 } // namespace dyablo
