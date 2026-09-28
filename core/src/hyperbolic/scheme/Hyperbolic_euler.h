@@ -375,23 +375,26 @@ public:
             }
           } 
 
+          auto& Urho_flux_local = Urho_flux;
+          bool store_rho_fluxes_local = store_rho_fluxes;
+
           if constexpr ( has_rho<decltype(fluxL)> )
-            if(store_rho_fluxes)
+            if(store_rho_fluxes_local)
             {
               if(dir==IX)
               {
-                Urho_flux.at(iCell_Uout, IFlux_UL) = fluxL.rho;
-                Urho_flux.at(iCell_Uout, IFlux_UR) = fluxR.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_UL) = fluxL.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_UR) = fluxR.rho;
               }
               else if(dir==IY)
               {
-                Urho_flux.at(iCell_Uout, IFlux_VL) = fluxL.rho;
-                Urho_flux.at(iCell_Uout, IFlux_VR) = fluxR.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_VL) = fluxL.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_VR) = fluxR.rho;
               }
               else if(dir==IZ)
               {
-                Urho_flux.at(iCell_Uout, IFlux_WL) = fluxL.rho;
-                Urho_flux.at(iCell_Uout, IFlux_WR) = fluxR.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_WL) = fluxL.rho;
+                Urho_flux_local.at(iCell_Uout, IFlux_WR) = fluxR.rho;
               }
             }
 
