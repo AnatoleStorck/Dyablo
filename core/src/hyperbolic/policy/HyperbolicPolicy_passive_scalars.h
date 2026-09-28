@@ -78,7 +78,7 @@ private:
 
 protected:
   std::vector<std::string> passive_scalars_list;
-  int nscalars;
+  static constexpr int nscalars = N_passive_scalars;
   using BasePrimState = BasePolicy::PrimState;
   using BaseConsState = BasePolicy::ConsState;
   using CellMetaData = ForeachCell::CellMetaData;
@@ -102,12 +102,12 @@ public:
 
   HyperbolicPolicy_passive_scalars_impl( const Params& params, const ScalarSimulationData& scalar_data )
   : BasePolicy(params.hydro_params, scalar_data),
-    passive_scalars_list( params.passive_scalars_list ),
-    nscalars( params.passive_scalars_list.size() )
+    passive_scalars_list( params.passive_scalars_list )
   {
+    int nscalars = params.passive_scalars_list.size();
     DYABLO_ASSERT_HOST_RELEASE(
-      nscalars <= N_passive_scalars, 
-      "Number of passive scalars (" << nscalars << ") is larger than maximum allowed (" << N_passive_scalars << ")"
+       nscalars == N_passive_scalars, 
+       "Number of passive scalars (" << nscalars << ") is larger than maximum allowed (" << N_passive_scalars << ")"
     ); 
   }
 
