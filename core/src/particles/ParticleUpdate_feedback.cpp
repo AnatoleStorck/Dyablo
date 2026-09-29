@@ -99,6 +99,16 @@ public:
 
     const real_t t_phys_yr = (t * Units::code_units().getUnit<Units::Time>()).convert_to(Units::yr());
 
+    real_t aexp = scalar_data.get<real_t>("aexp");
+
+    const auto code_time = Units::code_units().getUnit<Units::Time>();
+    const auto code_mass = Units::code_units().getUnit<Units::Mass>();
+
+    real_t dt_phys_yr = Units::supercomoving_to_physical<Units::Time>(
+      (dt * code_time).convert_to(Units::yr()),
+      aexp
+    );
+
     enum VarIndex {
       IRho, IE_tot, IE_int, IRho_vx, IRho_vy, IRho_vz,
     };
@@ -153,15 +163,6 @@ public:
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
-    real_t aexp = scalar_data.get<real_t>("aexp");
-
-    const auto code_time = Units::code_units().getUnit<Units::Time>();
-    const auto code_mass = Units::code_units().getUnit<Units::Mass>();
-
-    real_t dt_phys_yr = Units::supercomoving_to_physical<Units::Time>(
-      (dt * code_time).convert_to(Units::yr()),
-      aexp
-    );
 
     // Gather SN feedback parameters
     const real_t E_SNII = Units::physical_to_supercomoving<Units::Energy>(E_SNII_physical, aexp);
@@ -175,8 +176,8 @@ public:
 
     // For MPI, we don't want to have the same seed. TODO: Generate a unique seed based on rank and/or clock time?
 
-    // Random seed based on current time and timestep (good enough)
-    Kokkos::Random_XorShift64_Pool<> random_pool(/*seed=*/12345 + int(t * 1/dt));
+    // Random seed based on current time and iteration count
+    Kokkos::Random_XorShift64_Pool<> random_pool(/*seed=*/12345 + scalar_data.get<int>("iter"));
 
     foreach_particle.foreach_particle( "particles_update_feedback", Ppos,
       KOKKOS_LAMBDA( const ForeachParticle::ParticleIndex& iPart )
