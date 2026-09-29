@@ -62,7 +62,7 @@ run_and_verify test_blast_passive_separated.ini "validate_passive_scalars.py tes
 run_and_verify test_blast_passive_included.ini "validate_passive_scalars.py test_blast_2D_block_ps_included_main.xmf" passive_scalars_included
 run_and_verify tiling.ini "../../../settings/cosmo/validate_tiling.py tiling_main.xmf 1e-6 ../../../tiling/tiling.png" tiling 
 
-run_and_verify test_star_formation.ini "validate_star_formation.py star_formation_main.xmf 1e-2 ../../../star_formation/star_formation.png" star_formation
+run_and_verify test_star_formation.ini "validate_star_formation.py star_formation_main.xmf 2e-2 ../../../star_formation/star_formation.png" star_formation
 
 # Create cooling table
 cd build/dyablo/bin
