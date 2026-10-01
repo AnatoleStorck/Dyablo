@@ -107,7 +107,7 @@ public:
     int nscalars = params.passive_scalars_list.size();
     DYABLO_ASSERT_HOST_RELEASE(
        nscalars == N_passive_scalars, 
-       "Number of passive scalars (" << nscalars << ") is larger than maximum allowed (" << N_passive_scalars << ")"
+       "Number of passive scalars in run/passive_scalars_names (" << nscalars << ") does not match N_passive_scalars (" << N_passive_scalars << ")"
     ); 
   }
 
