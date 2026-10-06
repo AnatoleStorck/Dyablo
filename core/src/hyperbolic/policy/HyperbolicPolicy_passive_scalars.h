@@ -78,7 +78,7 @@ private:
 
 protected:
   std::vector<std::string> passive_scalars_list;
-  static constexpr int nscalars = N_passive_scalars;
+  int nscalars;
   using BasePrimState = BasePolicy::PrimState;
   using BaseConsState = BasePolicy::ConsState;
   using CellMetaData = ForeachCell::CellMetaData;
@@ -102,12 +102,12 @@ public:
 
   HyperbolicPolicy_passive_scalars_impl( const Params& params, const ScalarSimulationData& scalar_data )
   : BasePolicy(params.hydro_params, scalar_data),
-    passive_scalars_list( params.passive_scalars_list )
-  {
-    int nscalars = params.passive_scalars_list.size();
+    passive_scalars_list( params.passive_scalars_list ),
+    nscalars(params.passive_scalars_list.size())
+    {
     DYABLO_ASSERT_HOST_RELEASE(
-       nscalars == N_passive_scalars, 
-       "Number of passive scalars in run/passive_scalars_names (" << nscalars << ") does not match N_passive_scalars (" << N_passive_scalars << ")"
+       nscalars <= N_passive_scalars, 
+       "Number of passive scalars in run/passive_scalars_names (" << nscalars << ") does is bigger than N_passive_scalars (" << N_passive_scalars << ")"
     ); 
   }
 
@@ -143,8 +143,9 @@ public:
   {
     ConsState u = {BasePolicy::getConsState( U, iCell )};
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
-    for (int i=0; i < nscalars; ++i)
-      u.rho_scalar[i] = U.at(iCell, scalar0_ivar + i);
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        u.rho_scalar[i] = U.at(iCell, scalar0_ivar + i);
     return u;
   }
 
@@ -154,8 +155,9 @@ public:
   {
     BasePolicy::setConsState( U, iCell, u );
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
-    for (int i=0; i < nscalars; ++i)
-      U.at(iCell, scalar0_ivar + i) = u.rho_scalar[i];
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        U.at(iCell, scalar0_ivar + i) = u.rho_scalar[i];
   }
 
   template < typename Array_t >
@@ -164,8 +166,9 @@ public:
   {
     BasePolicy::atomic_addConsState( U, iCell, u );
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
-    for (int i=0; i < nscalars; ++i)
-      Kokkos::atomic_add(&U.at(iCell, scalar0_ivar + i), u.rho_scalar[i]);
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        Kokkos::atomic_add(&U.at(iCell, scalar0_ivar + i), u.rho_scalar[i]);
   }
 
   template < typename Array_t >
@@ -174,8 +177,9 @@ public:
   {
     PrimState q = { BasePolicy::getPrimState(Q, iCell) };
     constexpr int scalar0_ivar = State_traits<BasePrimState>::nvars;
-    for (int i=0; i < nscalars; ++i)
-      q.rho_scalar[i] = Q.at(iCell, scalar0_ivar + i);
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        q.rho_scalar[i] = Q.at(iCell, scalar0_ivar + i);
     return q;
   }
 
@@ -185,16 +189,18 @@ public:
   {
     BasePolicy::setPrimState( Q, iCell, q );
     constexpr int scalar0_ivar = State_traits<BasePrimState>::nvars;
-    for (int i=0; i < nscalars; ++i)
-      Q.at(iCell, scalar0_ivar + i) = q.rho_scalar[i];
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        Q.at(iCell, scalar0_ivar + i) = q.rho_scalar[i];
   }
 
   KOKKOS_INLINE_FUNCTION
   PrimState consToPrim( const ConsState& U ) const
   {
     PrimState Q = { BasePolicy::consToPrim( U ) };
-    for (int i=0; i < nscalars; ++i)
-      Q.rho_scalar[i] = U.rho_scalar[i];
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        Q.rho_scalar[i] = U.rho_scalar[i];
     return Q;
   }
 
@@ -202,8 +208,9 @@ public:
   ConsState primToCons( const PrimState& Q ) const
   {
     ConsState U = {BasePolicy::primToCons( Q )};
-    for (int i=0; i < nscalars; ++i)
-      U.rho_scalar[i] = Q.rho_scalar[i];
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        U.rho_scalar[i] = Q.rho_scalar[i];
     return U;
   }
 
@@ -213,8 +220,9 @@ public:
     real_t ustar = 0;
     ConsState flux = {BasePolicy::riemann_solver(qL, qR, dir, ustar)};
     auto &qref = (ustar > 0 ? qL : qR);
-    for (int i=0; i < nscalars; ++i)
-      flux.rho_scalar[i] = flux.rho * qref.rho_scalar[i];
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        flux.rho_scalar[i] = flux.rho * qref.rho_scalar[i];
     return flux;
   }
 
@@ -246,8 +254,9 @@ public:
                               const CellMetaData  &metadata) const 
   {
     ConsState boundary_flux = {BasePolicy::getBoundaryFlux(static_cast<const BasePolicy&>(policy.get_impl()), U, iCell_boundary, q_in_reconstructed, metadata)};
-    for (int i=0; i < nscalars; ++i)
-      boundary_flux.rho_scalar[i] = q_in_reconstructed.rho_scalar[i] * boundary_flux.rho;
+    for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
+        boundary_flux.rho_scalar[i] = q_in_reconstructed.rho_scalar[i] * boundary_flux.rho;
     return boundary_flux;
   }
 
@@ -258,7 +267,8 @@ public:
     if constexpr (has_postProcess())
     {
       ConsState res = {BasePolicy::postProcess(u)};
-      for (int i=0; i < nscalars; ++i)
+      for (int i=0; i < N_passive_scalars; ++i)
+      if( i<nscalars )
         res.rho_scalar[i] = u.rho_scalar[i];
       return res;
     }
