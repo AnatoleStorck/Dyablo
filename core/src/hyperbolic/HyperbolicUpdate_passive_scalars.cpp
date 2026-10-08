@@ -4,6 +4,7 @@
 
 #include "policy/HyperbolicPolicy_Hydro.h"
 #include "policy/HyperbolicPolicy_GLMMHD.h"
+#include "real_type.h"
 
 namespace dyablo {
 
@@ -102,7 +103,7 @@ public:
         ForeachCell::SearchMode_neighbor search_neighbor( lmesh, ForeachCell::SearchMode_neighbor::CLOSEST );
 
         // Return Slope at position iCell
-        auto get_slope = [&](const CellIndex &iCell, ComponentIndex3D dir) { 
+        auto get_slope = [&](const CellIndex &iCell, ComponentIndex3D dir, int fine_side, const PrimState &q_fine) { 
           if(!slope_enabled || iCell.is_boundary())
               return PrimState{};       
 
@@ -131,10 +132,10 @@ public:
           const PrimState qC = policy.consToPrim( uC );
           offset_t off_m{}; off_m[dir] = -1;
           CellIndex iCell_L = iCell.getNeighbor(off_m, search_neighbor);
-          const PrimState qL = get_neighbor_prim_value(iCell_L, off_m);
+          const PrimState qL = (fine_side == -1) ? q_fine : get_neighbor_prim_value(iCell_L, off_m);
           offset_t off_p{}; off_p[dir] =  1;
           CellIndex iCell_R = iCell.getNeighbor(off_p, search_neighbor);
-          const PrimState qR = get_neighbor_prim_value(iCell_R, off_p);    
+          const PrimState qR = (fine_side == 1) ? q_fine : get_neighbor_prim_value(iCell_R, off_p);    
 
           // Getting the length right and left
           constexpr real_t sizes[] = {0.75, 1.0, 1.5};
@@ -150,7 +151,7 @@ public:
           // Getting centered value and slope
           ConsState uC = policy.getConsState( Uin, iCell );
           PrimState qC0 = policy.consToPrim(uC);
-          PrimState slope_C = get_slope(iCell, dir);
+          PrimState slope_C = get_slope(iCell, dir, 0, qC0);
           
           FluxVarIndex id_cur_flux = static_cast<FluxVarIndex>(dir*2);
 
@@ -171,7 +172,7 @@ public:
               else 
                 uL = policy.getConsState( Uin, iCell_m );
               PrimState qL0 = policy.consToPrim(uL);
-              PrimState slope_L = get_slope(iCell_m, dir);
+              PrimState slope_L = get_slope(iCell_m, dir, Ldiff, qC0);
 
               // Reconstructing
               PrimState qL = qL0 + 0.5 * slope_L;
@@ -202,7 +203,7 @@ public:
                 uR = policy.getConsState( Uin, iCell_p );
 
               PrimState qR0 = policy.consToPrim(uR);
-              PrimState slope_R = get_slope(iCell_p, dir);
+              PrimState slope_R = get_slope(iCell_p, dir, -Rdiff, qC0);
 
               // Reconstructing
               PrimState qR = qR0 - 0.5 * slope_R;
@@ -265,6 +266,8 @@ public:
           Uout_ps.at(iCell, i) = 0.0;
       });
 
+      constexpr int IRHO = 0;
+
       // Now updating
       foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::update", 
         Uin_ps.getShape(), 
@@ -288,10 +291,12 @@ public:
             { 
               const real_t fluxL = Uflux.at(iCell, id_cur_flux);
 
+              // Getting upwind density to properly divide the flux by the gas density
+              const auto iCell_up = ((fluxL < 0.0 || iCell_m.is_boundary()) ? iCell : iCell_m);
+              const real_t inv_rho_up = 1.0 / Uin.at(iCell_up, IRHO);
+
               for (int i=0; i < n_passive_scalars; ++i) {
-                const real_t rho = (fluxL < 0 || iCell_m.is_boundary() 
-                                  ? Uin_ps.at(iCell,   i)
-                                  : Uin_ps.at(iCell_m, i)); 
+                const real_t rho = Uin_ps.at(iCell_up, i) * inv_rho_up;
                 const real_t drho = rho * fluxL * dt / size_C;
                 Kokkos::atomic_add(&Uout_ps.at(iCell, i), drho);
 
@@ -319,10 +324,13 @@ public:
             {
               // Solving
               const real_t fluxR = Uflux.at(iCell, id_cur_flux);
+
+              // Getting upwind density to properly divide the flux by the gas density
+              const auto iCell_up = ((fluxR > 0.0 || iCell_p.is_boundary()) ? iCell : iCell_p);
+              const real_t inv_rho_up = 1.0 / Uin.at(iCell_up, IRHO);
+
               for (int i=0; i < n_passive_scalars; ++i) {
-                const real_t rho = (fluxR > 0 || iCell_p.is_boundary() 
-                                  ? Uin_ps.at(iCell,   i)
-                                  : Uin_ps.at(iCell_p, i)); 
+                const real_t rho = Uin_ps.at(iCell_up, i) * inv_rho_up; 
                 const real_t drho = -rho * fluxR * dt / size_C;
                 Kokkos::atomic_add(&Uout_ps.at(iCell, i), drho);
                 
