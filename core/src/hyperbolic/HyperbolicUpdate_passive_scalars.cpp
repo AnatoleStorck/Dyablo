@@ -1,5 +1,6 @@
 #include "hyperbolic/HyperbolicUpdate_base.h"
 #include "foreach_cell/ForeachCell_utils.h"
+#include "misc/Dyablo_assert.h"
 #include "mpi/GhostCommunicator_partial_blocks.h"
 
 #include "policy/HyperbolicPolicy_Hydro.h"
@@ -43,7 +44,6 @@ public:
     smallp(configMap.getValue<real_t>("hydro", "smallp", 1e-10)),
     smallc(configMap.getValue<real_t>("hydro", "smallc", 1e-10)),
     slope_enabled(configMap.getValue<bool>("hydro", "slope_enabled", true)),
-    compute_rho_fluxes(configMap.getValue<bool>("passive_scalars", "compute_rho_fluxes", true)),
     policy_params(Policy::getParams(configMap))
   {
     passive_scalars_list = configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names");
@@ -55,14 +55,11 @@ public:
   {
     using FieldAccessor = UserData::FieldAccessor;
     using CellIndex = ForeachCell::CellIndex;
-    using PrimState = Policy::PrimState;
-    using ConsState = Policy::ConsState;
     using offset_t  = CellIndex::offset_t;
 
     auto cellmetadata = foreach_cell.getCellMetaData();
 
     Policy policy{ policy_params, scalar_data };
-    bool slope_enabled = this->slope_enabled;
     int ndim = this->ndim;
 
     FieldAccessor Uin = policy.getUin(U);
@@ -76,6 +73,8 @@ public:
       IFlux_WR
     };
    
+    DYABLO_ASSERT_HOST_RELEASE(U.has_field("Flux_uL"), "Rho fluxes not present in user data : did you activate hydro/store_rho_fluxes and use a compatible hydro solver?");
+
     std::vector<FieldAccessor::FieldInfo> UFlux_fields {
       {{"Flux_uL", IFlux_UL},
        {"Flux_uR", IFlux_UR},
@@ -90,144 +89,9 @@ public:
       UFlux_fields.push_back({"Flux_wR", IFlux_WR});
     }      
 
-    if(this->compute_rho_fluxes)
-      U.new_fields(field_names);
-
     auto Uflux = U.getAccessor(UFlux_fields);
 
-    timers.get("HyperbolicUpdate_passive_scalars").start();
-
-    if(this->compute_rho_fluxes)
-    {
-      // Calculating fluxes by solving Riemann problem at interfaces
-      foreach_cell.foreach_cell("HydroUpdate_passive_scalars::flux_storage", 
-        Uflux.getShape(),
-        KOKKOS_LAMBDA(const CellIndex &iCell) 
-        {
-          const auto& lmesh = cellmetadata.getLightOctree();
-          ForeachCell::SearchMode_neighbor search_neighbor( lmesh, ForeachCell::SearchMode_neighbor::CLOSEST );
-
-        // Return Slope at position iCell
-        auto get_slope = [&](const CellIndex &iCell, ComponentIndex3D dir, int fine_side, const PrimState &q_fine) { 
-          if(!slope_enabled || iCell.is_boundary())
-              return PrimState{};       
-
-            auto get_neighbor_prim_value = [&]( const CellIndex& iCell_n, const CellIndex::offset_t& off )
-            {
-              ConsState u {};
-              int level_diff = iCell_n.level_diff();
-              if (iCell_n.is_boundary())
-                u = policy.getBoundaryValue(Uin, iCell_n, cellmetadata);
-              else if (level_diff < 0) {
-                int subcell_count = 
-                foreach_smaller_neighbor_scattered(ndim, iCell_n, off, lmesh,
-                  [&](const CellIndex& iCell_neigh) {
-                    ConsState uloc = policy.getConsState(Uin, iCell_neigh);
-                    u += uloc;
-                  });
-                u /= subcell_count;
-              }
-              else
-                u = policy.getConsState(Uin, iCell_n);
-
-              return policy.consToPrim(u);
-            };
-
-          ConsState uC = policy.getConsState(Uin, iCell);
-          const PrimState qC = policy.consToPrim( uC );
-          offset_t off_m{}; off_m[dir] = -1;
-          CellIndex iCell_L = iCell.getNeighbor(off_m, search_neighbor);
-          const PrimState qL = (fine_side == -1) ? q_fine : get_neighbor_prim_value(iCell_L, off_m);
-          offset_t off_p{}; off_p[dir] =  1;
-          CellIndex iCell_R = iCell.getNeighbor(off_p, search_neighbor);
-          const PrimState qR = (fine_side == 1) ? q_fine : get_neighbor_prim_value(iCell_R, off_p);    
-
-            // Getting the length right and left
-            constexpr real_t sizes[] = {0.75, 1.0, 1.5};
-            const real_t dL = sizes[iCell_L.level_diff()+1];
-            const real_t dR = sizes[iCell_R.level_diff()+1];  
-
-            // Computing minmod slope for the direction
-            PrimState slope = policy.compute_slope( qL, qC, qR, dL, dR);
-            return slope;
-          }; // get_slope
-
-        auto process_dir = [&](const CellIndex &iCell, ComponentIndex3D dir) {
-          // Getting centered value and slope
-          ConsState uC = policy.getConsState( Uin, iCell );
-          PrimState qC0 = policy.consToPrim(uC);
-          PrimState slope_C = get_slope(iCell, dir, 0, qC0);
-          
-          FluxVarIndex id_cur_flux = static_cast<FluxVarIndex>(dir*2);
-
-            // Compute left side flux
-            {
-              PrimState qC = qC0 - 0.5 * slope_C;
-
-              offset_t off_m{}; 
-              off_m[dir] = -1;
-              const CellIndex iCell_m = iCell.getNeighbor(off_m, search_neighbor);
-              int Ldiff = iCell_m.level_diff();
-
-            if (Ldiff >= 0) 
-            { 
-              ConsState uL;
-              if (iCell_m.is_boundary())
-                uL = policy.getBoundaryValue( Uin, iCell_m, cellmetadata );
-              else 
-                uL = policy.getConsState( Uin, iCell_m );
-              PrimState qL0 = policy.consToPrim(uL);
-              PrimState slope_L = get_slope(iCell_m, dir, Ldiff, qC0);
-
-                // Reconstructing
-                PrimState qL = qL0 + 0.5 * slope_L;
-
-                // Solving
-                real_t fluxL = policy.riemann_solver(qL, qC, dir).rho;
-                  Uflux.at(iCell, id_cur_flux) = fluxL;
-              } // If smaller we skip
-            }
-
-            // Compute right side flux
-            {      
-              id_cur_flux = static_cast<FluxVarIndex>(dir*2+1);
-
-              PrimState qC = qC0 + 0.5 * slope_C;
-
-              offset_t off_p{}; 
-              off_p[dir] = 1;
-              const CellIndex iCell_p = iCell.getNeighbor(off_p, search_neighbor);
-
-              int Rdiff = iCell_p.level_diff();
-              if (Rdiff >= 0) 
-              {
-                ConsState uR;
-                if (iCell_p.is_boundary())
-                  uR = policy.getBoundaryValue( Uin, iCell_p, cellmetadata );
-                else
-                  uR = policy.getConsState( Uin, iCell_p );
-
-              PrimState qR0 = policy.consToPrim(uR);
-              PrimState slope_R = get_slope(iCell_p, dir, -Rdiff, qC0);
-
-                // Reconstructing
-                PrimState qR = qR0 - 0.5 * slope_R;
-
-                // Solving
-                real_t fluxR = policy.riemann_solver(qC, qR, dir).rho;
-                Uflux.at(iCell, id_cur_flux) = fluxR;
-              }
-            } 
-          };
-
-          process_dir(iCell, IX);
-          process_dir(iCell, IY);
-          if (ndim == 3)
-            process_dir(iCell, IZ);
-        });
-    }
-
- 
+    timers.get("HyperbolicUpdate_passive_scalars").start(); 
     
     /** 
       * "Vectoring" this to avoid the problem of FieldAccessor limit
