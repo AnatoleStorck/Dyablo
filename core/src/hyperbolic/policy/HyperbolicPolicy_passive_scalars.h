@@ -200,7 +200,7 @@ public:
     PrimState Q = { BasePolicy::consToPrim( U ) };
     for (int i=0; i < N_passive_scalars; ++i)
       if( i<nscalars )
-        Q.rho_scalar[i] = U.rho_scalar[i];
+        Q.rho_scalar[i] = U.rho_scalar[i] / U.rho;
     return Q;
   }
 
@@ -210,7 +210,7 @@ public:
     ConsState U = {BasePolicy::primToCons( Q )};
     for (int i=0; i < N_passive_scalars; ++i)
       if( i<nscalars )
-        U.rho_scalar[i] = Q.rho_scalar[i];
+        U.rho_scalar[i] = Q.rho_scalar[i] * U.rho;
     return U;
   }
 
