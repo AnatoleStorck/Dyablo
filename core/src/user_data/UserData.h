@@ -149,7 +149,7 @@ public:
    * AMRmesh is contained in ForeachCell instance that was used to construct this UserData
    * Old data will be deallocated when the returned FieldAccessor is destroyed
    ***/
-  FieldAccessor backup_and_realloc();
+  FieldAccessor_impl<-1> backup_and_realloc();
 
   void extend_fields();
 

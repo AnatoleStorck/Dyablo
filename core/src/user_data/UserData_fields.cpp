@@ -234,7 +234,7 @@ public:
     {
       DYABLO_ASSERT_HOST_RELEASE( 0 == nbFields_intermediates(), "UserData::exchange_loadbalance : Keeping intermediates between interations is not supported yet" );
       {  
-        UserData::FieldAccessor fields_old = this->backup_and_realloc();
+        auto fields_old = this->backup_and_realloc();
         int nb_fields = this->nbFields();
         auto old_fields_View = Kokkos::subview( fields_old.fields.subview_U(), 
                                                 Kokkos::ALL(),
@@ -251,9 +251,10 @@ public:
       this->extend_fields();
     }
 
-    UserData::FieldAccessor getAccessor( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
+    template< int MAX_FIELD_COUNT = 20 >
+    UserData::FieldAccessor_impl<MAX_FIELD_COUNT> getAccessor( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
     {
-      return UserData::FieldAccessor(*this, fields_info);
+      return UserData::FieldAccessor_impl<MAX_FIELD_COUNT>(*this, fields_info);
     }
 
     UserData::FieldAccessor_fulltree getAccessor_fulltree( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
@@ -261,7 +262,7 @@ public:
       return UserData::FieldAccessor_fulltree(*this, fields_info);
     }
 
-    UserData::FieldAccessor backup_and_realloc()
+    UserData::FieldAccessor_impl<-1> backup_and_realloc()
     {
       DYABLO_ASSERT_HOST_RELEASE( 0 == nbFields_intermediates(), "UserData::backup_and_realloc : Keeping intermediates between interations is not supported yet" );
 
@@ -270,7 +271,7 @@ public:
       int i=0;
       for( const std::string& field : this->getEnabledFields() )
         all_fields.push_back({field, i++});
-      FieldAccessor fields_old = this->getAccessor( all_fields );
+      auto fields_old = this->getAccessor<-1>( all_fields );
 
       this->fields = foreach_cell.allocate_ghosted_array( "UserData_fields", this->field_index.size() );
       // Reorder fields to reduce fragmentation
@@ -370,7 +371,7 @@ int UserData::nbFields() const
   return this->fields.pdata->nbFields();
 }
 
-UserData::FieldAccessor UserData::backup_and_realloc()
+UserData::FieldAccessor_impl<-1> UserData::backup_and_realloc()
 {
   return this->fields.pdata->backup_and_realloc();
 }

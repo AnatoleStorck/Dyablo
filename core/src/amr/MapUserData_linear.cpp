@@ -28,7 +28,7 @@ public:
     this->cellmetadata_old = std::make_unique<ForeachCell::CellMetaData>(foreach_cell.getCellMetaData());
   }
 
-  void remap_aux( const UserData::FieldAccessor& Uin, const UserData::FieldAccessor& Uout, const CellIndexRemapper& remapper ) override
+  void remap_aux( const UserData::FieldAccessor_impl<-1>& Uin, const UserData::FieldAccessor_impl<-1>& Uout, const CellIndexRemapper& remapper ) override
   {
     using CellIndex = ForeachCell::CellIndex;
     using pos_t = ForeachCell::CellMetaData::pos_t;

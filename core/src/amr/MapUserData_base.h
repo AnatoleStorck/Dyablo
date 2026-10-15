@@ -55,7 +55,7 @@ public:
 
   void remap( UserData& user_data ) override;
     
-  virtual void remap_aux( const UserData::FieldAccessor& Uin, const UserData::FieldAccessor& Uout, const CellIndexRemapper& remapper ) = 0;
+  virtual void remap_aux( const UserData::FieldAccessor_impl<-1>& Uin, const UserData::FieldAccessor_impl<-1>& Uout, const CellIndexRemapper& remapper ) = 0;
 
 protected:
   ForeachCell& foreach_cell;
