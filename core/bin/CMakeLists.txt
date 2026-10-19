@@ -85,3 +85,8 @@ configure_file(../../settings/cosmo/beam.ini beam.ini COPYONLY)
 # Heat conduction
 configure_file(test_heat_conduction.ini test_heat_conduction.ini COPYONLY)
 configure_file(validate_heat_conduction.py validate_heat_conduction.py COPYONLY)
+
+# Passive scalars
+configure_file(test_blast_passive_separated.ini test_blast_passive_separated.ini COPYONLY)
+configure_file(test_blast_passive_included.ini test_blast_passive_included.ini COPYONLY)
+configure_file(validate_passive_scalars.py validate_passive_scalars.py COPYONLY)
