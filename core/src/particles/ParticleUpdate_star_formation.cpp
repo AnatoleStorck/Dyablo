@@ -90,8 +90,7 @@ public:
       const real_t omegam = configMap.getValue<real_t>("cosmology", "omegam", 0.3);
 
       return rhoc * omegam * Delta;
-    }()),
-    random_stream   ( 100 * uint64_t(GlobalMpiSession::get_comm_world().MPI_Comm_rank()) + 1)
+    }())
   {
     const uint32_t level_max = configMap.getValue<uint32_t>("amr", "level_max");
 
@@ -244,7 +243,6 @@ public:
       ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
       const uint64_t step = scalar_data.get<int>("iter");
-      const uint64_t random_stream = this->random_stream;
 
       int Nstar_formed = 0;
 
@@ -281,7 +279,7 @@ public:
           real_t Mgas = dt * epsilon_star * Mcell / tstar;
 
           const real_t Nstar_mean = Mgas / Mstar;
-          rand::CellRandom rand_gen(step, iCell, random_stream);
+          rand::CellRandom rand_gen(step, iCell, cells.getLightOctree(), 100);
           const uint32_t Nstar = rand::poisson(Nstar_mean, rand_gen);
 
           Nstar_formed += Nstar > 0 ? 1 : 0;

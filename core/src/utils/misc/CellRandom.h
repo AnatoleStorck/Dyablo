@@ -6,24 +6,34 @@
 
 namespace dyablo { namespace rand {
 
-/** Per-cell random stream, independent of execution order and backend.
+/** Per-cell random stream, independent of execution order, backend and MPI partition.
  * Construct once per cell and step; repeated draws advance a private counter.
- * Block IDs are rank-local: streams are reproducible for a fixed mesh partition.
- * Use stream to distinguish MPI ranks or independent stochastic processes.
+ * Keys use global integer cell coordinates at the cell's refinement level.
+ * Use stream to distinguish independent stochastic processes, never MPI ranks.
  */
 class CellRandom
 {
 public:
-  template<class CellIndex>
   KOKKOS_INLINE_FUNCTION
-  CellRandom(uint64_t step, const CellIndex& cell, uint64_t stream = 0)
+  CellRandom(uint64_t step, uint64_t x, uint64_t y, uint64_t z,
+             uint32_t level, uint64_t stream = 0)
     : key(mix(step))
   {
-    key = mix(key ^ stream);
-    key = mix(key ^ cell.iOct().iOct);
-    key = mix(key ^ cell.i());
-    key = mix(key ^ cell.j());
-    key = mix(key ^ cell.k());
+    initialize(x, y, z, level, stream);
+  }
+
+  template<class CellIndex, class LightOctree>
+  KOKKOS_INLINE_FUNCTION
+  CellRandom(uint64_t step, const CellIndex& cell, const LightOctree& mesh,
+             uint64_t stream = 0)
+    : key(mix(step))
+  {
+    const auto oct = mesh.get_logical_coords(cell.iOct());
+    // Widen before multiplying: block coordinates and dimensions are uint32_t.
+    initialize(uint64_t(oct[0]) * cell.bx() + cell.i(),
+               uint64_t(oct[1]) * cell.by() + cell.j(),
+               uint64_t(oct[2]) * cell.bz() + cell.k(),
+               mesh.getLevel(cell.iOct()), stream);
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -46,10 +56,20 @@ public:
     const double u = drand();
     const double v = drand();
     return Kokkos::sqrt(-2.0 * Kokkos::log(u)) *
-           Kokkos::cos(6.2831853071795864769 * v);
+           Kokkos::cos(2 * Kokkos::numbers::pi * v);
   }
 
 private:
+  KOKKOS_INLINE_FUNCTION
+  void initialize(uint64_t x, uint64_t y, uint64_t z, uint32_t level, uint64_t stream)
+  {
+    key = mix(key ^ stream);
+    key = mix(key ^ x);
+    key = mix(key ^ y);
+    key = mix(key ^ z);
+    key = mix(key ^ level);
+  }
+
   // SplitMix64's unsigned integer mixer; overflow is intentional and defined.
   KOKKOS_INLINE_FUNCTION
   static uint64_t mix(uint64_t x)
