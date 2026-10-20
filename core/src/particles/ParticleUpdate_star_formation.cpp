@@ -7,21 +7,16 @@
 #include "user_data/ParticleAccessor.h"
 #include "user_data/FieldAccessor.h"
 
-#include <Kokkos_Random.hpp>
+#include "utils/misc/CellRandom.h"
 
 namespace dyablo {
 
 namespace rand {
-    using RNGPool = Kokkos::Random_XorShift64_Pool<>;
-    using RNGType = RNGPool::generator_type;
-
     // ! Draw from a Poisson distribution
     template<typename real_t>
     KOKKOS_INLINE_FUNCTION
-    uint32_t poisson(const real_t lambda, const RNGPool& rand_pool) {
+    uint32_t poisson(const real_t lambda, CellRandom& rand_gen) {
         // Adapted from https://github.com/ramses-organisation/ramses/blob/3ef7f32e8a194cb73d337d27dcef759bf0a2277d/amr/random.f90#L61
-
-        RNGType rand_gen = rand_pool.get_state();
 
         const uint32_t NPoissonLimit = 10;
         const uint32_t NpoissonLimitx10 = 10 * NPoissonLimit;
@@ -48,8 +43,6 @@ namespace rand {
             );
             PoissNum = std::round(GaussNum);
         }
-
-        rand_pool.free_state(rand_gen);
 
         return PoissNum;
     }
@@ -97,7 +90,8 @@ public:
       const real_t omegam = configMap.getValue<real_t>("cosmology", "omegam", 0.3);
 
       return rhoc * omegam * Delta;
-    }())
+    }()),
+    random_stream   ( 100 * uint64_t(GlobalMpiSession::get_comm_world().MPI_Comm_rank()) + 1)
   {
     const uint32_t level_max = configMap.getValue<uint32_t>("amr", "level_max");
 
@@ -249,7 +243,8 @@ public:
 
       ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
-      const auto& rand_pool = this->rand_pool;
+      const uint64_t step = scalar_data.get<int>("iter");
+      const uint64_t random_stream = this->random_stream;
 
       int Nstar_formed = 0;
 
@@ -286,7 +281,8 @@ public:
           real_t Mgas = dt * epsilon_star * Mcell / tstar;
 
           const real_t Nstar_mean = Mgas / Mstar;
-          const uint32_t Nstar = rand::poisson(Nstar_mean, rand_pool);
+          rand::CellRandom rand_gen(step, iCell, random_stream);
+          const uint32_t Nstar = rand::poisson(Nstar_mean, rand_gen);
 
           Nstar_formed += Nstar > 0 ? 1 : 0;
 
@@ -376,9 +372,10 @@ private:
   std::vector<std::string> passive_scalars_names;
   real_t vol_min;
   int seed;
-  rand::RNGPool rand_pool;
   real_t P_over_rho_threshold_physical;
   real_t rho_m;
+  uint64_t random_stream;
+
 };
 
 } // namespace dyablo

@@ -167,3 +167,6 @@ dyablo_add_test(utest_FullTree ON
   dyablo_add_test(utest_dyablo_tuple OFF
   utils/test_dyablo_tuple.cpp
   main.cpp)
+dyablo_add_test(utest_CellRandom OFF
+  utils/test_CellRandom.cpp
+  main.cpp)
