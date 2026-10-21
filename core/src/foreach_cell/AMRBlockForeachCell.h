@@ -52,6 +52,19 @@ public:
     return lmesh;
   }
 
+  // Scalar domain bounds, also available to device-side spatial queries.
+  KOKKOS_INLINE_FUNCTION
+  pos_t getDomainLower() const
+  {
+    return {cdata.xmin, cdata.ymin, cdata.zmin};
+  }
+
+  KOKKOS_INLINE_FUNCTION
+  pos_t getDomainUpper() const
+  {
+    return {cdata.xmax, cdata.ymax, cdata.zmax};
+  }
+
   /// Get the physical size of the cell
   KOKKOS_INLINE_FUNCTION
   pos_t getCellSize( LightOctree::level_t level ) const

@@ -352,7 +352,7 @@ public:
      * Get octant from logical position
      **/
     KOKKOS_INLINE_FUNCTION
-    OctantIndex getiOctFromCoordinates(uint16_t ix, uint16_t iy, uint16_t iz, uint16_t level) const
+    OctantIndex getiOctFromCoordinates(uint32_t ix, uint32_t iy, uint32_t iz, uint32_t level) const
     {
         int ndim = getNdim();
 
