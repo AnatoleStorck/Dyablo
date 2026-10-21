@@ -726,6 +726,10 @@ public:
       fields_to_exchange.push_back("fz_rad");
     }
 
+    if (n_passive_scalars > 0)
+      for (int i=0; i < n_passive_scalars; ++i) 
+        fields_to_exchange.push_back(passive_scalars_names[i]);
+
     timers.get("MPI ghosts").start();
     communicate_ghosts( fields_to_exchange );
     timers.get("MPI ghosts").stop();
