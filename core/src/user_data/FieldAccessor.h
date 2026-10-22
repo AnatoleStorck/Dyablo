@@ -17,23 +17,25 @@ struct UserData_FieldAccessor_FieldInfo
   VarIndex id; /// id to use to access with at()
 };
 
-void FieldAccessor_init(const UserData_Fields_Pdata& user_data, const std::vector<UserData_FieldAccessor_FieldInfo>& fields_info,
+template<typename T>
+void FieldAccessor_init(const UserData_Fields_Pdata<T>& user_data, const std::vector<UserData_FieldAccessor_FieldInfo>& fields_info,
                         int max_field_count, bool has_intermediates,
-                        UserData::FieldView_t& fields,
-                        UserData::FieldView_t& fields_intermediates
+                        ForeachCell::CellArray_global_ghosted_t<T>& fields,
+                        ForeachCell::CellArray_global_ghosted_t<T>& fields_intermediates
                       );
 
-void FieldAccessor_FieldManager_init_static( const UserData_Fields_Pdata& user_data, const std::vector<UserData_FieldAccessor_FieldInfo>& fields_info,
+template<typename T>
+void FieldAccessor_FieldManager_init_static( const UserData_Fields_Pdata<T>& user_data, const std::vector<UserData_FieldAccessor_FieldInfo>& fields_info,
                         int max_field_count, bool has_intermediates,
                         int& _nbFields,
                         int* var_to_arrayindex,
                         int* ivar_to_arrayindex
                       );
 
-template< int MAX_FIELD_COUNT_ >
+template< int MAX_FIELD_COUNT_, typename T >
 class FieldAccessor_FieldManager
 {
-    template< int > friend class FieldAccessor_FieldManager; // For conversions from/to FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT>
+    template< int, typename > friend class FieldAccessor_FieldManager; // For conversions from/to FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT, T>
 private:
     static constexpr int MAX_FIELD_COUNT = MAX_FIELD_COUNT_;
     using FieldInfo = UserData_FieldAccessor_FieldInfo;
@@ -49,9 +51,9 @@ public:
     FieldAccessor_FieldManager& operator=(const FieldAccessor_FieldManager& ) = default;
     FieldAccessor_FieldManager& operator=(FieldAccessor_FieldManager& ) = default;
 
-    FieldAccessor_FieldManager(const UserData_Fields_Pdata& user_data, const std::vector<FieldInfo>& fields_info, bool has_intermediates)
+    FieldAccessor_FieldManager(const UserData_Fields_Pdata<T>& user_data, const std::vector<FieldInfo>& fields_info, bool has_intermediates)
     {
-        FieldAccessor_FieldManager_init_static( user_data, fields_info, 
+        FieldAccessor_FieldManager_init_static<T>( user_data, fields_info, 
                                                 MAX_FIELD_COUNT, has_intermediates,
                                                 this->_nbFields,
                                                 this->var_to_arrayindex.data(),
@@ -61,9 +63,9 @@ public:
     /**
      * Conversion from a FieldAccessor_FieldManager with a dynamic number of fields
      * Checks (DYABLO_ASSERT_HOST_RELEASE) that the number of fields and every VarIndex fit in MAX_FIELD_COUNT
-     * Defined after FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT>
+     * Defined after FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT, T>
      **/
-    explicit FieldAccessor_FieldManager(const FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT>& o);
+    explicit FieldAccessor_FieldManager(const FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT, T>& o);
 
     /**
      * FieldManager for all the fields of a CellArray : VarIndex i and ivar i are field i of the array
@@ -107,10 +109,10 @@ public:
     }
 };
 
-template<>
-class FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT>
+template<typename T>
+class FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT, T>
 {
-    template< int > friend class FieldAccessor_FieldManager; // For conversions from/to FieldAccessor_FieldManager<MAX_FIELD_COUNT>
+    template< int, typename > friend class FieldAccessor_FieldManager; // For conversions from/to FieldAccessor_FieldManager<MAX_FIELD_COUNT, T>
 private:
     static constexpr int MAX_FIELD_COUNT = 3;
     using FieldInfo = UserData_FieldAccessor_FieldInfo;
@@ -126,12 +128,12 @@ public:
     FieldAccessor_FieldManager& operator=(const FieldAccessor_FieldManager& ) = default;
     FieldAccessor_FieldManager& operator=(FieldAccessor_FieldManager& ) = default;
 
-    FieldAccessor_FieldManager(const UserData_Fields_Pdata& user_data, const std::vector<FieldInfo>& fields_info, bool has_intermediates);
+    FieldAccessor_FieldManager(const UserData_Fields_Pdata<T>& user_data, const std::vector<FieldInfo>& fields_info, bool has_intermediates);
 
     /// Conversion from a FieldAccessor_FieldManager with a static number of fields
     template< int MAX_FIELD_COUNT_o >
     requires ( MAX_FIELD_COUNT_o >= 0 )
-    FieldAccessor_FieldManager(const FieldAccessor_FieldManager<MAX_FIELD_COUNT_o>& o)
+    FieldAccessor_FieldManager(const FieldAccessor_FieldManager<MAX_FIELD_COUNT_o, T>& o)
       : var_to_arrayindex("var_to_arrayindex", MAX_FIELD_COUNT_o),
         ivar_to_arrayindex_device("ivar_to_arrayindex", o.nbFields()),
         ivar_to_arrayindex_host( Kokkos::create_mirror_view(ivar_to_arrayindex_device) )
@@ -183,8 +185,8 @@ public:
     }
 };
 
-template< int MAX_FIELD_COUNT >
-FieldAccessor_FieldManager<MAX_FIELD_COUNT>::FieldAccessor_FieldManager(const FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT>& o)
+template< int MAX_FIELD_COUNT, typename T >
+FieldAccessor_FieldManager<MAX_FIELD_COUNT, T>::FieldAccessor_FieldManager(const FieldAccessor_FieldManager<DYNAMIC_FIELD_COUNT, T>& o)
   : _nbFields( o.nbFields() )
 {
     DYABLO_ASSERT_HOST_RELEASE( _nbFields <= MAX_FIELD_COUNT,
@@ -210,16 +212,16 @@ FieldAccessor_FieldManager<MAX_FIELD_COUNT>::FieldAccessor_FieldManager(const Fi
     }
 }
 
-template< bool has_intermediates, int MAX_FIELD_COUNT >
+template< bool has_intermediates, int MAX_FIELD_COUNT, typename T >
 class UserData_FieldAccessor_impl
 {
 friend GhostCommunicator_full_blocks;
-friend UserData_Fields_Pdata;
-template< bool, int > friend class UserData_FieldAccessor_impl; // For conversions between static and dynamic number of fields
+template< typename > friend struct UserData_Fields_Pdata;
+template< bool, int, typename > friend class UserData_FieldAccessor_impl; // For conversions between static and dynamic number of fields
 public:
     using FieldInfo = UserData_FieldAccessor_FieldInfo;
-    using FieldView_t = UserData::FieldView_t;
-    using FieldManager = FieldAccessor_FieldManager<MAX_FIELD_COUNT>;
+    using FieldView_t = ForeachCell::CellArray_global_ghosted_t<T>;
+    using FieldManager = FieldAccessor_FieldManager<MAX_FIELD_COUNT, T>;
 
     UserData_FieldAccessor_impl() = default;
     UserData_FieldAccessor_impl(const UserData_FieldAccessor_impl& ) = default;
@@ -233,7 +235,7 @@ public:
         return fm.nbFields();
     }
 
-    UserData_FieldAccessor_impl(const UserData_Fields_Pdata& user_data, const std::vector<FieldInfo>& fields_info)
+    UserData_FieldAccessor_impl(const UserData_Fields_Pdata<T>& user_data, const std::vector<FieldInfo>& fields_info)
         : fm( user_data, fields_info, false )
     {
         if constexpr (has_intermediates)
@@ -253,7 +255,7 @@ public:
      **/
     template< int MAX_FIELD_COUNT_o >
     requires ( MAX_FIELD_COUNT == DYNAMIC_FIELD_COUNT && MAX_FIELD_COUNT_o >= 0 )
-    UserData_FieldAccessor_impl(const UserData_FieldAccessor_impl<has_intermediates, MAX_FIELD_COUNT_o>& o)
+    UserData_FieldAccessor_impl(const UserData_FieldAccessor_impl<has_intermediates, MAX_FIELD_COUNT_o, T>& o)
         : fm( o.fm ),
           fields( o.fields ),
           fields_intermediates( o.fields_intermediates )
@@ -269,7 +271,7 @@ public:
      **/
     template< int MAX_FIELD_COUNT_o >
     requires ( MAX_FIELD_COUNT >= 0 && MAX_FIELD_COUNT_o == DYNAMIC_FIELD_COUNT )
-    explicit UserData_FieldAccessor_impl(const UserData_FieldAccessor_impl<has_intermediates, MAX_FIELD_COUNT_o>& o)
+    explicit UserData_FieldAccessor_impl(const UserData_FieldAccessor_impl<has_intermediates, MAX_FIELD_COUNT_o, T>& o)
         : fm( o.fm ),
           fields( o.fields ),
           fields_intermediates( o.fields_intermediates )
@@ -294,8 +296,8 @@ public:
     {
         bool is_intermediate = has_intermediates && iCell.iOct().isIntermediate;
 
-        real_t* origin = this->at( iCell );
-        auto value = [&]( VarIndex varindex ) -> real_t&
+        T* origin = this->at( iCell );
+        auto value = [&]( VarIndex varindex ) -> T&
         {
             auto offset = is_intermediate ?
                   fields_intermediates.get_offset_ivar( get_index_from_varindex_intermediates(varindex) )
@@ -316,8 +318,8 @@ public:
     {
         bool is_intermediate = has_intermediates && iCell.iOct().isIntermediate;
 
-        real_t* origin = this->at( iCell );
-        auto value = [&]( int ivar ) -> real_t&
+        T* origin = this->at( iCell );
+        auto value = [&]( int ivar ) -> T&
         {
             auto offset = is_intermediate ?
                   fields_intermediates.get_offset_ivar( get_index_from_ivar_device_intermediates(ivar) )
@@ -334,12 +336,12 @@ public:
     
 
     KOKKOS_INLINE_FUNCTION
-    FieldView_t::Shape_t getShape() const
+    typename FieldView_t::Shape_t getShape() const
     {
         DYABLO_ASSERT_KOKKOS_DEBUG(nbFields() > 0, "Cannot getShape() of an empty UserData_fields" );
         auto iter_space = fields.getShape();
         auto iter_space_inter = fields_intermediates.getShape();
-        return FieldView_t::Shape_t{
+        return typename FieldView_t::Shape_t{
             .bx = iter_space.bx,
             .by = iter_space.by,
             .bz = iter_space.bz,
@@ -364,8 +366,8 @@ private:
         return fm_intermediates.get_index_from_varindex(var);
     }
 protected:
-    FieldAccessor_FieldManager<MAX_FIELD_COUNT> fm;
-    FieldAccessor_FieldManager<MAX_FIELD_COUNT> fm_intermediates;
+    FieldAccessor_FieldManager<MAX_FIELD_COUNT, T> fm;
+    FieldAccessor_FieldManager<MAX_FIELD_COUNT, T> fm_intermediates;
 
     KOKKOS_INLINE_FUNCTION
     int get_index_from_ivar_device(int ivar) const
@@ -390,7 +392,7 @@ protected:
     FieldView_t fields_intermediates;
 
     KOKKOS_INLINE_FUNCTION
-    real_t* at( const ForeachCell::CellIndex& iCell ) const
+    T* at( const ForeachCell::CellIndex& iCell ) const
     {
         if constexpr ( has_intermediates )
         {
@@ -409,26 +411,37 @@ protected:
     }
 };
 
-/// Accessor with a dynamic number of fields : UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT> or UserData::FieldAccessor_fulltree_impl<DYNAMIC_FIELD_COUNT>
-template< bool has_intermediates >
-using FieldAccessor_dynamic = UserData_FieldAccessor_impl<has_intermediates, DYNAMIC_FIELD_COUNT>;
+/// Accessor with a dynamic number of fields : UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> or UserData::FieldAccessor_fulltree_impl<DYNAMIC_FIELD_COUNT, T>
+template< bool has_intermediates, typename T >
+using FieldAccessor_dynamic = UserData_FieldAccessor_impl<has_intermediates, DYNAMIC_FIELD_COUNT, T>;
 
-template< typename Array_t, bool has_intermediates >
-inline constexpr bool converts_to_FieldAccessor_dynamic = std::is_constructible_v<FieldAccessor_dynamic<has_intermediates>, const Array_t&>;
+template< typename Array_t, bool has_intermediates, typename T >
+inline constexpr bool converts_to_FieldAccessor_dynamic = std::is_constructible_v<FieldAccessor_dynamic<has_intermediates, T>, const Array_t&>;
+
+template< typename Array_t, typename T >
+inline constexpr bool converts_to_FieldAccessor_dynamic_of_type = converts_to_FieldAccessor_dynamic<Array_t, false, T>
+                                                               || converts_to_FieldAccessor_dynamic<Array_t, true, T>;
+
+/// Field type (double or float) of the accessor with a dynamic number of fields Array_t converts to (conversions never change the field type)
+template< typename Array_t >
+using FieldAccessor_dynamic_value_t = std::conditional_t< converts_to_FieldAccessor_dynamic_of_type<Array_t, double>, double, float >;
 
 } //namespace UserData_Impl
 
 /**
  * Arrays that can be converted (explicitly or not) to an accessor with a dynamic number of fields :
- * UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT> or UserData::FieldAccessor_fulltree_impl<DYNAMIC_FIELD_COUNT>
- * (e.g. FieldAccessor_impl<N>, FieldAccessor_fulltree_impl<N>, CellArray_global_ghosted)
+ * UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> or UserData::FieldAccessor_fulltree_impl<DYNAMIC_FIELD_COUNT, T>
+ * (e.g. FieldAccessor_impl<N, T>, FieldAccessor_fulltree_impl<N, T>, CellArray_global_ghosted_t<T>)
+ * T is double or float (real_t is one of them)
  **/
 template< typename Array_t >
-concept FieldAccessor_dynamic_convertible = UserData_Impl::converts_to_FieldAccessor_dynamic<Array_t, false>
-                                         || UserData_Impl::converts_to_FieldAccessor_dynamic<Array_t, true>;
+concept FieldAccessor_dynamic_convertible = UserData_Impl::converts_to_FieldAccessor_dynamic_of_type<Array_t, double>
+                                         || UserData_Impl::converts_to_FieldAccessor_dynamic_of_type<Array_t, float>;
 
-/// Accessor with a dynamic number of fields to convert Array_t to (with intermediates when possible)
+/// Accessor with a dynamic number of fields to convert Array_t to (same field type, with intermediates when possible)
 template< FieldAccessor_dynamic_convertible Array_t >
-using FieldAccessor_dynamic_t = UserData_Impl::FieldAccessor_dynamic< UserData_Impl::converts_to_FieldAccessor_dynamic<Array_t, true> >;
+using FieldAccessor_dynamic_t = UserData_Impl::FieldAccessor_dynamic<
+    UserData_Impl::converts_to_FieldAccessor_dynamic<Array_t, true, UserData_Impl::FieldAccessor_dynamic_value_t<Array_t>>,
+    UserData_Impl::FieldAccessor_dynamic_value_t<Array_t> >;
 
 } //namespace dyablo

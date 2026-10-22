@@ -81,6 +81,9 @@ configure_file(test_kelvin_helmholtz_block.ini test_kelvin_helmholtz_block.ini C
 configure_file(visu_kelvin_helmholtz_block.pvsm visu_kelvin_helmholtz_block.pvsm COPYONLY)
 # RT test
 configure_file(../../settings/cosmo/beam.ini beam.ini COPYONLY)
+configure_file(../../settings/cosmo/stromgren_cosmo.ini stromgren_cosmo.ini COPYONLY)
+configure_file(../../settings/cosmo/stromgren.ini stromgren.ini COPYONLY)
+configure_file(../../settings/cosmo/validate_stromgren.py validate_stromgren.py COPYONLY)
 
 # Heat conduction
 configure_file(test_heat_conduction.ini test_heat_conduction.ini COPYONLY)
@@ -90,3 +93,17 @@ configure_file(validate_heat_conduction.py validate_heat_conduction.py COPYONLY)
 configure_file(test_blast_passive_separated.ini test_blast_passive_separated.ini COPYONLY)
 configure_file(test_blast_passive_included.ini test_blast_passive_included.ini COPYONLY)
 configure_file(validate_passive_scalars.py validate_passive_scalars.py COPYONLY)
+# tiling test
+configure_file(../../settings/cosmo/tiling.ini tiling.ini COPYONLY)
+
+# Star formation test
+configure_file(test_star_formation.ini test_star_formation.ini COPYONLY)
+configure_file(validate_star_formation.py validate_star_formation.py COPYONLY)
+
+# Cooling test
+configure_file(../../settings/cooling/test_cooling.ini test_cooling.ini COPYONLY)
+configure_file(../../settings/cooling/validate_cooling.py validate_cooling.py COPYONLY)
+# Star feedback test
+configure_file(test_star_feedback.ini test_star_feedback.ini COPYONLY)
+configure_file(validate_star_feedback.py validate_star_feedback.py COPYONLY)
+
