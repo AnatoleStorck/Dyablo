@@ -27,14 +27,14 @@ void MapUserData_base::remap_fields( UserData& user_data )
 
   CellIndexRemapper remapper( this->lmesh_old, this->foreach_cell );
 
-  UserData::FieldAccessor_t<T> Uin = user_data.backup_and_realloc<T>();
-  UserData::FieldAccessor_t<T> Uout;
+  UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> Uin = user_data.backup_and_realloc<T>();
+  UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> Uout;
   {
     std::vector<UserData::FieldAccessor::FieldInfo> all_fields;
     int i=0;
     for( const std::string& field : user_data.getEnabledFields<T>() )
       all_fields.push_back({field, i++});
-    Uout = user_data.getAccessor<T>( all_fields );
+    Uout = user_data.getAccessor<T, DYNAMIC_FIELD_COUNT>( all_fields );
   }
 
   using OctantIndex = LightOctree::OctantIndex;
@@ -124,7 +124,7 @@ void MapUserData_base::remap_fields( UserData& user_data )
   remap_aux( Uin, Uout, remapper );
 
   // Deallocate fields_old before reallocating empty fields
-  Uin = UserData::FieldAccessor_t<T>();
+  Uin = decltype(Uin)();
 
   user_data.extend_fields<T>();
 }

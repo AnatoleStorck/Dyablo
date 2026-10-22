@@ -242,7 +242,7 @@ public:
         return;
       DYABLO_ASSERT_HOST_RELEASE( 0 == nbFields_intermediates(), "UserData::exchange_loadbalance : Keeping intermediates between interations is not supported yet" );
       {  
-        UserData::FieldAccessor_t<T> fields_old = this->backup_and_realloc();
+        auto fields_old = this->backup_and_realloc();
         int nb_fields = this->nbFields();
         auto old_fields_View = Kokkos::subview( fields_old.fields.subview_U(), 
                                                 Kokkos::ALL(),
@@ -259,9 +259,10 @@ public:
       this->extend_fields();
     }
 
-    UserData::FieldAccessor_t<T> getAccessor( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
+    template< int MAX_FIELD_COUNT = DEFAULT_MAX_FIELD_COUNT >
+    UserData::FieldAccessor_impl<MAX_FIELD_COUNT, T> getAccessor( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
     {
-      return UserData::FieldAccessor_t<T>(*this, fields_info);
+      return UserData::FieldAccessor_impl<MAX_FIELD_COUNT, T>(*this, fields_info);
     }
 
     UserData::FieldAccessor_fulltree_t<T> getAccessor_fulltree( const std::vector<UserData::FieldAccessor_FieldInfo>& fields_info ) const
@@ -269,7 +270,7 @@ public:
       return UserData::FieldAccessor_fulltree_t<T>(*this, fields_info);
     }
 
-    UserData::FieldAccessor_t<T> backup_and_realloc()
+    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> backup_and_realloc()
     {
       DYABLO_ASSERT_HOST_RELEASE( 0 == nbFields_intermediates(), "UserData::backup_and_realloc : Keeping intermediates between interations is not supported yet" );
 
@@ -278,7 +279,7 @@ public:
       int i=0;
       for( const std::string& field : this->getEnabledFields() )
         all_fields.push_back({field, i++});
-      auto fields_old = this->getAccessor<-1>( all_fields );
+      auto fields_old = this->template getAccessor<DYNAMIC_FIELD_COUNT>( all_fields );
 
       this->fields = foreach_cell.allocate_ghosted_array<T>( "UserData_fields", this->field_index.size() );
       // Reorder fields to reduce fragmentation
@@ -396,7 +397,7 @@ int UserData::nbFields() const
 }
 
 template<typename T>
-UserData::FieldAccessor_t<T> UserData::backup_and_realloc()
+UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> UserData::backup_and_realloc()
 {
   return this->fields.pdata<T>().backup_and_realloc();
 }
@@ -523,7 +524,7 @@ template void dyablo::UserData::move_field<T>( const std::string&, const std::st
 template void dyablo::UserData::delete_field<T>( const std::string& ); \
 template void dyablo::UserData::clear_intermediates<T>(); \
 template int dyablo::UserData::nbFields<T>() const; \
-template dyablo::UserData::FieldAccessor_t<T> dyablo::UserData::backup_and_realloc<T>(); \
+template dyablo::UserData::FieldAccessor_impl<dyablo::DYNAMIC_FIELD_COUNT, T> dyablo::UserData::backup_and_realloc<T>(); \
 template void dyablo::UserData::extend_fields<T>();
 DYABLO_INSTANTIATE_FIELD_TYPE(double)
 DYABLO_INSTANTIATE_FIELD_TYPE(float)

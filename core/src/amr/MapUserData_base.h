@@ -59,8 +59,9 @@ public:
   template< typename T >
   void remap_fields( UserData& user_data );
     
-  virtual void remap_aux( const UserData::FieldAccessor_t<double>&, const UserData::FieldAccessor_t<double>&, const CellIndexRemapper& ) = 0;
-  virtual void remap_aux( const UserData::FieldAccessor_t<float>&, const UserData::FieldAccessor_t<float>&, const CellIndexRemapper& ) = 0;
+  // Accessors with a dynamic number of fields : any number of fields can be remapped
+  virtual void remap_aux( const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, double>&, const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, double>&, const CellIndexRemapper& ) = 0;
+  virtual void remap_aux( const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, float>&, const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, float>&, const CellIndexRemapper& ) = 0;
 
 protected:
   ForeachCell& foreach_cell;

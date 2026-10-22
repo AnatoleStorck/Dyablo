@@ -29,7 +29,7 @@ public:
   }
 
   template<typename T>
-  void remap_aux_t( const UserData::FieldAccessor_t<T>& Uin, const UserData::FieldAccessor_t<T>& Uout, const CellIndexRemapper& remapper )
+  void remap_aux_t( const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T>& Uin, const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T>& Uout, const CellIndexRemapper& remapper )
   {
     using CellIndex = ForeachCell::CellIndex;
     using pos_t = ForeachCell::CellMetaData::pos_t;
@@ -154,8 +154,8 @@ public:
     remap();
   }
 
-  void remap_aux( const UserData::FieldAccessor_t<double>& a, const UserData::FieldAccessor_t<double>& b, const CellIndexRemapper& c ) override { remap_aux_t(a,b,c); }
-  void remap_aux( const UserData::FieldAccessor_t<float>& a, const UserData::FieldAccessor_t<float>& b, const CellIndexRemapper& c ) override { remap_aux_t(a,b,c); }
+  void remap_aux( const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, double>& a, const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, double>& b, const CellIndexRemapper& c ) override { remap_aux_t(a,b,c); }
+  void remap_aux( const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, float>& a, const UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, float>& b, const CellIndexRemapper& c ) override { remap_aux_t(a,b,c); }
 
 protected:
   std::unique_ptr<ForeachCell::CellMetaData> cellmetadata_old;

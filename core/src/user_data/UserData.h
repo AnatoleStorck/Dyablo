@@ -160,12 +160,12 @@ public:
 
   /***
    * @brief Reallocate Userdata to fit new AMRmesh size
-   * @returns a FieldAccessor with old data
+   * @returns a FieldAccessor with old data (all fields of type T, dynamic number of fields)
    * AMRmesh is contained in ForeachCell instance that was used to construct this UserData
    * Old data will be deallocated when the returned FieldAccessor is destroyed
    ***/
   template<typename T = real_t>
-  FieldAccessor_t<T> backup_and_realloc();
+  FieldAccessor_impl<DYNAMIC_FIELD_COUNT, T> backup_and_realloc();
 
   template<typename T = real_t>
   void extend_fields();

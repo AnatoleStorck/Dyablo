@@ -702,7 +702,7 @@ public:
         return;
       for(int i=0; i<nvars; i++)
         field_info.push_back( {exchange_vars[i],i} );
-      auto Uexchange = U.getAccessor<-1>(field_info);
+      auto Uexchange = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>(field_info);
       ghost_comm.exchange_ghosts( Uexchange );
     };
 

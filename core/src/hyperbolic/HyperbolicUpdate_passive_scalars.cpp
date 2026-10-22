@@ -85,9 +85,8 @@ public:
       Uout_ps_fields.push_back({field_name+"_next", i});
     }
 
-    constexpr int DYNAMIC = -1;
-    auto Uin_ps = U.getAccessor<DYNAMIC>( Uin_ps_fields );
-    auto Uout_ps = U.getAccessor<DYNAMIC>( Uout_ps_fields );
+    auto Uin_ps = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( Uin_ps_fields );
+    auto Uout_ps = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( Uout_ps_fields );
 
     real_t dt = scalar_data.get<real_t>("dt");
 

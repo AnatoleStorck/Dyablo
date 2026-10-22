@@ -49,7 +49,7 @@ public:
         }
         U.new_fields( new_fields ); 
 
-        auto Uout = U.getAccessor<-1>( fields_info );
+        auto Uout = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( fields_info );
         
         Kokkos::View<real_t*> values_view("InitialConditions_uniform::values", values.size());
         {
