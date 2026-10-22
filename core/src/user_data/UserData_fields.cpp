@@ -278,7 +278,7 @@ public:
       int i=0;
       for( const std::string& field : this->getEnabledFields() )
         all_fields.push_back({field, i++});
-      FieldAccessor fields_old = this->getAccessor( all_fields );
+      auto fields_old = this->getAccessor<-1>( all_fields );
 
       this->fields = foreach_cell.allocate_ghosted_array<T>( "UserData_fields", this->field_index.size() );
       // Reorder fields to reduce fragmentation

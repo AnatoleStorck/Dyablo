@@ -295,15 +295,25 @@ public:
     })
   {}
 
+protected:
   KOKKOS_INLINE_FUNCTION
-  ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir ) const
+  ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir, real_t& ustar ) const
   {
     qL = swapComponents(qL, dir);
     qR = swapComponents(qR, dir);
-    ConsState flux = riemann_hllc(qL, qR);
+    ConsState flux = riemann_hllc(qL, qR, ustar);
     flux = swapComponents(flux, dir);
     return flux;
   }
+
+public:
+  KOKKOS_INLINE_FUNCTION
+  ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir ) const
+  {
+    real_t ustar;
+    return riemann_solver( qL, qR, dir, ustar );
+  }
+
 
 private:
 
@@ -342,7 +352,7 @@ private:
   }
 
   KOKKOS_INLINE_FUNCTION
-  ConsState riemann_hllc( PrimState qleft, PrimState qright) const
+  ConsState riemann_hllc( PrimState qleft, PrimState qright, real_t& ustar) const
   {
     real_t gamma0 = rparams.gamma0;
     real_t smallr = rparams.smallr;
@@ -388,7 +398,7 @@ private:
     
     // Compute acoustic star state
     real_t inv_rcrl = 1/(rcr+rcl);
-    real_t ustar    = (rcr*ur   +rcl*ul   +  (ptotl-ptotr))*inv_rcrl;
+    /*real_t*/ ustar    = (rcr*ur   +rcl*ul   +  (ptotl-ptotr))*inv_rcrl;
     real_t ptotstar = (rcr*ptotl+rcl*ptotr+rcl*rcr*(ul-ur))*inv_rcrl;
 
     // Left star region variables
@@ -461,7 +471,7 @@ class HyperbolicPolicy_Hydro_impl
     public Slope_t,
     public BoundaryConditions_t
 {
-private:
+protected:
   using CellIndex     = ForeachCell::CellIndex;
   using CellMetaData  = ForeachCell::CellMetaData;
   using State = HyperbolicPolicy_State_Hydro;

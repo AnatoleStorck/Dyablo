@@ -35,6 +35,20 @@ constexpr auto dyablo_tuple_tie( Ts&... vs )
     return std::tie(vs...);
 }
 
+template<typename... Ts1, typename... Ts2>
+KOKKOS_INLINE_FUNCTION
+constexpr dyablo_tuple<Ts1..., Ts2...> dyablo_tuple_cat( dyablo_tuple<Ts1...>& t1, dyablo_tuple<Ts2...>& t2 )
+{
+    return std::tuple_cat( t1, t2 );
+}
+
+template<typename... Ts1, typename... Ts2>
+KOKKOS_INLINE_FUNCTION
+constexpr const dyablo_tuple<Ts1..., Ts2...> dyablo_tuple_cat( const dyablo_tuple<Ts1...>& t1, const dyablo_tuple<Ts2...>& t2 )
+{
+    return std::tuple_cat( t1, t2 );
+}
+
 template<size_t I, typename Tuple>
 KOKKOS_INLINE_FUNCTION
 constexpr decltype(auto) dyablo_tuple_get(Tuple& t) 
