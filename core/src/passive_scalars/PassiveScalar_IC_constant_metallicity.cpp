@@ -2,26 +2,28 @@
 #include "user_data/FieldAccessor.h"
 #include "utils/units/Units.h"
 
+// Are these needed?
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 #include <set>
 #include <map>
 
-// Sets, on an arbitrary density field, evenly (mass) distributed number densities for a list of metals given a total metallicity.
+// Sets, on an arbitrary density field, the mass fraction of each ion given a total metallicity.
 
 namespace dyablo{
 
 namespace {
-  // Parse "xH_I" -> element="H", state=0 (Roman I = neutral = first data column)
-  // Also accepts "H_I" without leading 'x'.
+  // Parse "fH_I" -> element="H", state=0 (Roman I = neutral = first data column)
+  // Also accepts "H_I" without leading 'f'.
   //
-  // Special case: molecular hydrogen "xH2" (or "H2") carries no Roman-numeral
+  // Special case: molecular hydrogen "fH2" (or "H2") carries no Roman-numeral
   // ionization state. It is stored as the third column (index 2) of the hydrogen
   // CIE table, after H_I (neutral, col 0) and H_II (ionized, col 1).
   void parse_ion_name( const std::string& ion, std::string& element, int& state ) {
     size_t start = 0;
-    if( !ion.empty() && ion[0] == 'x' ) start = 1;
+    if( !ion.empty() && ion[0] == 'f' ) start = 1;
 
     // Molecular hydrogen: no underscore, maps to the third hydrogen column.
     if( ion.compare(start, std::string::npos, "H2") == 0 ) {
@@ -31,7 +33,7 @@ namespace {
     }
 
     size_t us = ion.find('_', start);
-    DYABLO_ASSERT_HOST_RELEASE( us != std::string::npos, "PassiveScalar_IC_constant_metallicity: malformed ion name '" << ion << "' (expected x<Elem>_<Roman>)" );
+    DYABLO_ASSERT_HOST_RELEASE( us != std::string::npos, "PassiveScalar_IC_constant_metallicity: malformed ion name '" << ion << "' (expected f<Elem>_<Roman>)" );
     element = ion.substr(start, us - start);
     std::string roman = ion.substr(us + 1);
 
@@ -55,8 +57,17 @@ namespace {
 }
 
 /**
- * Writes the fields n<metal> (constant_metallicity/metals), the ion fields (constant_metallicity/ions)
- * and nCO (only if listed in run/passive_scalars_names), creating them if needed.
+ * Writes one field per ion of constant_metallicity/ions (e.g. fO_I, fO_II, ...) and nCO (only if
+ * listed in run/passive_scalars_names), creating them if needed.
+ *
+ * f<Elem>_<ion> is the mass fraction of that ion with respect to the total gas mass :
+ *   f_ion = X_elem * x_ion
+ * with x_ion the ionization fraction of the ion within its element (CIE table or constant_metallicity/ion_fracs)
+ * and X_elem = (n_elem/n_H) * A_elem / sum_k (n_k/n_H) * A_k the mass fraction of the element (metals scaled
+ * by Z_over_Zsun, sum over the elements of constant_metallicity/ions so that the element mass fractions sum to 1).
+ * Like all passive scalars, the field is stored conserved (rho * f_ion, i.e. the ion mass density), so that
+ * rho_elem = sum of the f<Elem>_* fields and f_ion = field / rho.
+ *
  * Reads the hydro fields : must be listed after the hydro initial conditions in run/initial_conditions.
  */
 struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
@@ -67,7 +78,6 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
   const real_t Z_over_Zsun;
   const bool cie_init;
   std::string data_path;
-  const std::vector<std::string> metals;
   const std::vector<std::string> passive_scalar_names;
   const std::vector<std::string> ions;
   const std::vector<real_t> ion_fracs;
@@ -86,7 +96,6 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     Z_over_Zsun ( configMap.getValue<real_t>("constant_metallicity", "Z_over_Zsun") ),
     cie_init    ( configMap.getValue<bool>("constant_metallicity", "cie_initialization", false) ),
     data_path   ( cie_init ? configMap.getValue<std::string>("cooling", "data_path") : "" ),
-    metals      ( configMap.getValue<std::vector<std::string>>("constant_metallicity", "metals", std::vector<std::string>{}) ),
     passive_scalar_names ( configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names", std::vector<std::string>{}) ),
     ions        ( configMap.getValue<std::vector<std::string>>("constant_metallicity", "ions", std::vector<std::string>{}) ),
     ion_fracs   ( configMap.getValue<std::vector<real_t>>("constant_metallicity", "ion_fracs", std::vector<real_t>{}) ),
@@ -95,6 +104,20 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     DYABLO_ASSERT_HOST_RELEASE( cie_init || ion_fracs.size() == ions.size(),
       "PassiveScalar_IC_constant_metallicity: constant_metallicity/ion_fracs has " << ion_fracs.size()
       << " values for " << ions.size() << " ions (set one per ion, or use cie_initialization=true)" );
+
+    if( !cie_init ) {
+      // The ionization fractions of each element must sum to 1 so that the ion fields sum to rho
+      std::map<std::string, real_t> elem_frac_sum;
+      for( size_t i = 0; i < ions.size(); ++i ) {
+        std::string elem; int state;
+        parse_ion_name(ions[i], elem, state);
+        elem_frac_sum[elem] += ion_fracs[i];
+      }
+      for( const auto& p : elem_frac_sum )
+        DYABLO_ASSERT_HOST_RELEASE( std::abs(p.second - 1.0) < 1e-6,
+          "PassiveScalar_IC_constant_metallicity: constant_metallicity/ion_fracs of element '" << p.first
+          << "' sum to " << p.second << " instead of 1" );
+    }
 
     if( cie_init ) {
       // ---------------------------------------------------------------
@@ -106,11 +129,11 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
       //   T2   f1     f2     ...
       //   ...
       // Ionization states are 1-indexed in the header (Elem_1 = neutral, e.g. H_1 = HI),
-      // matching the Roman-numeral convention of the ion names (xH_I = HI). The header
+      // matching the Roman-numeral convention of the ion names (fH_I = HI). The header
       // labels are documentation only: the reader maps each ion to a data column by
       // position (first data column = neutral), so the labels are never parsed.
       // Molecular hydrogen, when present, is the third hydrogen column (H2, after H_1
-      // and H_2) and is requested via the ion name "xH2"; it is simply skipped when not
+      // and H_2) and is requested via the ion name "fH2"; it is simply skipped when not
       // listed in the ions.
       // All files share the same T grid (101 log-spaced points from 1e3 to 1e9 K).
       std::set<std::string> unique_elements;
@@ -198,18 +221,10 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
   void init( UserData &U ) {
 
     // All output fields go in a single accessor with a dynamic field count (there can be
-    // more ions than DEFAULT_MAX_FIELD_COUNT) : metals in [0, iion0), ions in [iion0, iCO), then nCO
+    // more ions than DEFAULT_MAX_FIELD_COUNT) : ions in [0, iCO), then nCO
     std::vector<UserData::FieldAccessor::FieldInfo> out_fields_info;
-    for( const std::string& metal : metals ) {
-        // add the number density field for the metal
-        std::string field = "n" + metal;
-
-        VarIndex ivar = out_fields_info.size();
-        out_fields_info.push_back({field, ivar});
-    }
-
     for( const std::string& ion : ions ) {
-        // add the ion fraction field for the metal
+        // add the mass fraction field for the ion
         std::string field = ion;
 
         VarIndex ivar = out_fields_info.size();
@@ -229,7 +244,7 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     }
 
     DYABLO_ASSERT_HOST_RELEASE( !out_fields_info.empty(),
-      "PassiveScalar_IC_constant_metallicity: nothing to initialize (constant_metallicity/metals and ions are empty and nCO is not in run/passive_scalars_names)" );
+      "PassiveScalar_IC_constant_metallicity: nothing to initialize (constant_metallicity/ions is empty and nCO is not in run/passive_scalars_names)" );
 
     std::set<std::string> missing_fields;
     for( const auto& info : out_fields_info )
@@ -238,10 +253,9 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     if( !missing_fields.empty() )
       U.new_fields(missing_fields);
 
-    const int iion0 = metals.size();
-    const int iCO   = metals.size() + ions.size();
+    const int iCO = ions.size();
 
-    // Hydro fields needed both for the metal mass-weighting (rho) and, when
+    // Hydro fields needed both for the ion mass densities (rho) and, when
     // cie_init is enabled, for the per-cell T/mu used to interpolate the
     // ionization fractions.
     enum HydroIdx { IRHO = 0, IRHOVX, IRHOVY, IRHOVZ, IETOT };
@@ -285,29 +299,34 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
             { "Fe",     { 26,  26 + 1,  55.854,      3.16E-05,      0.01 } },
     };
 
-    // loop over non-H and non-He metals to scale their nZ/nH (solar) by the metallicity
-    for( size_t i=0; i<metals.size(); i++ ) {
-        if( metals[i] == "H" || metals[i] == "He" )
-            continue;
-        auto it = elements.find(metals[i]);
-        DYABLO_ASSERT_HOST_RELEASE( it != elements.end(),
-          "PassiveScalar_IC_constant_metallicity: metal '" << metals[i] << "' is not in the atomic table" );
-        it->second.z_solar *= Z_over_Zsun;
-    }
-
-
-    // Grevesse (2010) solar hydrogen mass fraction
+    // Grevesse (2010) solar hydrogen mass fraction (only used for nCO)
     const real_t X = 0.7380;
 
-    // number density coefficients for each metal (TOTAL, gas + dust), n_i/n_H = (nZ/nH)_solar
-    std::vector<real_t> coeff_host(metals.size(), 0.0);
-    for( size_t i=0; i<metals.size(); i++ ) {
-        std::string metal_name = metals[i];
-        auto it = elements.find(metal_name);
+    // Mass fraction of the element of each ion :
+    //   X_elem = (n_elem/n_H) * A_elem / sum_k (n_k/n_H) * A_k
+    // with n_elem/n_H the solar abundance (TOTAL, gas + dust), scaled by the metallicity for
+    // metals (not H and He). The sum runs over the elements present in constant_metallicity/ions,
+    // so that the element mass fractions sum to 1 : the ion fields then sum to rho, provided
+    // all the ionization states of each element are listed.
+    std::vector<std::string> ion_elems(ions.size());
+    std::map<std::string, real_t> elem_mass_weight; // (n_elem/n_H) * A_elem
+    for( size_t i=0; i<ions.size(); i++ ) {
+        int state;
+        parse_ion_name(ions[i], ion_elems[i], state);
+        const std::string& elem = ion_elems[i];
+        auto it = elements.find(elem);
         DYABLO_ASSERT_HOST_RELEASE( it != elements.end(),
-          "PassiveScalar_IC_constant_metallicity: metal '" << metals[i] << "' is not in the atomic table" );
-        coeff_host[i] = it->second.z_solar;
+          "PassiveScalar_IC_constant_metallicity: element '" << elem << "' of ion '" << ions[i] << "' is not in the atomic table" );
+        const real_t abundance = it->second.z_solar * ( (elem == "H" || elem == "He") ? 1.0 : Z_over_Zsun );
+        elem_mass_weight[elem] = abundance * it->second.atomic_mass;
     }
+    real_t total_mass_weight = 0.0;
+    for( const auto& p : elem_mass_weight )
+        total_mass_weight += p.second;
+
+    std::vector<real_t> elem_mass_frac_host(ions.size(), 0.0);
+    for( size_t i=0; i<ions.size(); i++ )
+        elem_mass_frac_host[i] = elem_mass_weight.at(ion_elems[i]) / total_mass_weight;
 
 
     auto amu_per_cc     = Units::amu() / Units::cm3();
@@ -322,10 +341,10 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
 
     const real_t gamma_m1 = gamma0 - 1.0;
 
-    Kokkos::View<real_t*> coeff_view("InitialConditions_uniform_metallicity::coeff", coeff_host.size());
+    Kokkos::View<real_t*> elem_mass_frac("PassiveScalar_IC_constant_metallicity::elem_mass_frac", elem_mass_frac_host.size());
     {
-        Kokkos::View<real_t*, Kokkos::HostSpace> coeff_view_cpu( coeff_host.data(), coeff_host.size() );
-        Kokkos::deep_copy(coeff_view, coeff_view_cpu);
+        Kokkos::View<real_t*, Kokkos::HostSpace> elem_mass_frac_cpu( elem_mass_frac_host.data(), elem_mass_frac_host.size() );
+        Kokkos::deep_copy(elem_mass_frac, elem_mass_frac_cpu);
     }
 
     // Capture CIE views by value so the device lambda can access them.
@@ -362,21 +381,17 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
             T_over_mu = (p_code / rho) * T_over_mu_factor;
         }
 
-        // Do the element number densities
-        for( size_t i=0; i<coeff_view.size(); i++ )
-            // Store conserved element number density n_i so hydro transports n_i with mass flux.
-            Uout.at(iCell_U, i) = nH * coeff_view(i);
-
         if ( CO_exists ) {
           Uout.at(iCell_U, iCO) = nH * 1e-20; // some small number whatever
         }
 
-        // Do the ion fractions
+        // Do the ion mass fractions
         for( size_t i=0; i<n_ions_local; i++ ) {
+            // Ionization fraction of the ion within its element
+            real_t frac;
             if( cie_init_local ) {
                 // 1D linear interpolation in T of the precomputed CIE fraction column
                 // for ion i. Clamp to the edge values if T is outside the table range.
-                real_t frac;
                 if( T_over_mu <= T_grid(0) ) {
                     frac = ion_table(i, 0);
                 } else if( T_over_mu >= T_grid(n_T - 1) ) {
@@ -391,12 +406,12 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
                     const real_t t = (T_over_mu - T_grid(lo)) / (T_grid(lo+1) - T_grid(lo));
                     frac = ion_table(i, lo) * (1.0 - t) + ion_table(i, lo+1) * t;
                 }
-                // Store conserved ion (frac * rho) so hydro transports it with mass flux.
-                Uout.at(iCell_U, iion0 + i) = frac * rho;
             }
             else {
-                Uout.at(iCell_U, iion0 + i) = ion_fracs_view(i) * rho;
+                frac = ion_fracs_view(i);
             }
+            // Store conserved ion mass density (rho * f_ion, f_ion = X_elem * frac) so hydro transports it with mass flux.
+            Uout.at(iCell_U, i) = rho * elem_mass_frac(i) * frac;
         }
     });
   }
