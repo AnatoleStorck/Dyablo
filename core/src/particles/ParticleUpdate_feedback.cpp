@@ -37,7 +37,7 @@ public:
     const real_t dt = scalar_data.get<real_t>("dt");
 
     enum VarIndex {
-      IRho, IE_tot, IRho_vx, IRho_vy, IRho_vz, IRho_Z,
+      IRho, IE_tot, IRho_vx, IRho_vy, IRho_vz, IRho_Z, IE_int,
     };
     enum VarIndex_particle {
       IMASS, IVX, IVY, IVZ, IBIRTH, IMETAL
@@ -55,6 +55,11 @@ public:
       Uin_infos.push_back( {"metallicity", IRho_Z} );
       pinfos.push_back( {"metallicity", IMETAL} );
     }
+
+    // Dual-energy internal energy, if present
+    const bool has_e_int = U.has_field("e_int");
+    if (has_e_int)
+      Uin_infos.push_back( {"e_int", IE_int} );
 
     // Get accessors
     auto Ppos = U.getParticleArray( "particles" );
@@ -103,6 +108,8 @@ public:
         // Atomic are mandatory since multiple particles can explode in the same cell
         Kokkos::atomic_add(&Uin.at(iCell, IRho), rho_loss);
         Kokkos::atomic_add(&Uin.at(iCell, IE_tot), ethermal + ekin);
+        if (has_e_int)
+          Kokkos::atomic_add(&Uin.at(iCell, IE_int), ethermal);
         Kokkos::atomic_add(&Uin.at(iCell, IRho_vx), rho_loss * part_vel[IX]);
         Kokkos::atomic_add(&Uin.at(iCell, IRho_vy), rho_loss * part_vel[IY]);
         Kokkos::atomic_add(&Uin.at(iCell, IRho_vz), rho_loss * part_vel[IZ]);

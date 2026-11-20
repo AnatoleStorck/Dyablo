@@ -174,6 +174,14 @@ public:
     return static_compute_cosmo_dt(omega_m, omega_v, H0, a, da);
   }
 
+  /**
+   * @brief Copmputes (da/dt)/a in code units at expansion factor a (equiv of RAMSES hexp)
+  */
+  real_t compute_hubble_rate(real_t a) const
+  {
+    return H0*sqrt(std::pow(a, 4) * (1.0-omega_m-omega_v) + std::pow(a, 3) * omega_m + std::pow(a, 6) * omega_v)/a;
+  }
+
   real_t compute_physical_t(real_t a)
   {
     return -1.0/H0 * integrate_da_dt_physical(omega_m, omega_v, a, 1.0, 1.0e-8);

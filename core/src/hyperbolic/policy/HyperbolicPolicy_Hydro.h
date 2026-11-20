@@ -19,7 +19,8 @@ struct HyperbolicPolicy_ConsHydroState {
     Ie_tot,
     Irho_vx,
     Irho_vy,
-    Irho_vz
+    Irho_vz,
+    Ie_int
   }; 
 
   static std::vector<UserData::FieldAccessor::FieldInfo> getFieldsInfo()
@@ -28,7 +29,8 @@ struct HyperbolicPolicy_ConsHydroState {
               {"e_tot",   VarIndex::Ie_tot},
               {"rho_vx",  VarIndex::Irho_vx},
               {"rho_vy",  VarIndex::Irho_vy},
-              {"rho_vz",  VarIndex::Irho_vz} };
+              {"rho_vz",  VarIndex::Irho_vz},
+              {"e_int",   VarIndex::Ie_int} };
   }
 
   real_t rho = 0;
@@ -36,14 +38,16 @@ struct HyperbolicPolicy_ConsHydroState {
   real_t rho_u = 0;
   real_t rho_v = 0;
   real_t rho_w = 0;
+  real_t e_int = 0; // Internal energy density (dual energy), last so positional initializers stay valid
 };
 
-DECLARE_STATE_TYPE( HyperbolicPolicy_ConsHydroState, 5 );
+DECLARE_STATE_TYPE( HyperbolicPolicy_ConsHydroState, 6 );
 DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 0, rho );
 DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 1, e_tot );
 DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 2, rho_u );
 DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 3, rho_v );
 DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 4, rho_w );
+DECLARE_STATE_GET( HyperbolicPolicy_ConsHydroState, 5, e_int );
 
 /**
  * @brief Structure holding primitive hydrodynamics variables
@@ -55,7 +59,8 @@ struct HyperbolicPolicy_PrimHydroState {
     Ip,
     Iu,
     Iv,
-    Iw
+    Iw,
+    Ie_int
   };
 
   real_t rho = 0;
@@ -63,14 +68,16 @@ struct HyperbolicPolicy_PrimHydroState {
   real_t u = 0;
   real_t v = 0;
   real_t w = 0;
+  real_t eint = 0; // Specific internal energy (dual energy), last so positional initializers stay valid
 };
 
-DECLARE_STATE_TYPE( HyperbolicPolicy_PrimHydroState, 5 );
+DECLARE_STATE_TYPE( HyperbolicPolicy_PrimHydroState, 6 );
 DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 0, rho );
 DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 1, p );
 DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 2, u );
 DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 3, v );
 DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 4, w );
+DECLARE_STATE_GET( HyperbolicPolicy_PrimHydroState, 5, eint );
 
 struct HyperbolicPolicy_Hydro_Params
 {
@@ -119,7 +126,8 @@ public:
       {"e_tot",   ConsVarIndex::Ie_tot},
       {"rho_vx",  ConsVarIndex::Irho_vx},
       {"rho_vy",  ConsVarIndex::Irho_vy},
-      {"rho_vz",  ConsVarIndex::Irho_vz} 
+      {"rho_vz",  ConsVarIndex::Irho_vz},
+      {"e_int",   ConsVarIndex::Ie_int}
     };
 
     return U.getAccessor( Uin_fieldinfo );
@@ -132,7 +140,8 @@ public:
       {"e_tot_next",   ConsVarIndex::Ie_tot},
       {"rho_vx_next",  ConsVarIndex::Irho_vx},
       {"rho_vy_next",  ConsVarIndex::Irho_vy},
-      {"rho_vz_next",  ConsVarIndex::Irho_vz} 
+      {"rho_vz_next",  ConsVarIndex::Irho_vz},
+      {"e_int_next",   ConsVarIndex::Ie_int}
     };
     return U.getAccessor( Uout_fieldinfo );
   }
@@ -146,13 +155,13 @@ public:
     ConsState u{};
     if( ndim == 3 )
     {
-      dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.rho_w) 
-        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz );
+      dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.rho_w, u.e_int)
+        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz, V::Ie_int );
     }
     else
     {
-      dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v) 
-        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy);
+      dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.e_int)
+        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Ie_int);
     }
 
     return u;
@@ -166,13 +175,13 @@ public:
 
     if( ndim == 3 )
     {
-      U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz )
-        = dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.rho_w);
+      U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz, V::Ie_int )
+        = dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.rho_w, u.e_int);
     }
     else
     {
-      U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy)
-        = dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v);
+      U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Ie_int)
+        = dyablo_tuple_tie(u.rho, u.e_tot, u.rho_u, u.rho_v, u.e_int);
     }
   }
 
@@ -184,22 +193,24 @@ public:
 
     if( ndim == 3 )
     {
-      auto [rho, e_tot, rho_u, rho_v, rho_w] 
-        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz );
+      auto [rho, e_tot, rho_u, rho_v, rho_w, e_int]
+        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Irho_vz, V::Ie_int );
       Kokkos::atomic_add( &rho, u.rho );
       Kokkos::atomic_add( &e_tot, u.e_tot );
       Kokkos::atomic_add( &rho_u, u.rho_u );
       Kokkos::atomic_add( &rho_v, u.rho_v );
       Kokkos::atomic_add( &rho_w, u.rho_w );
+      Kokkos::atomic_add( &e_int, u.e_int );
     }
     else
     {
-      auto [rho, e_tot, rho_u, rho_v] 
-        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy );
+      auto [rho, e_tot, rho_u, rho_v, e_int]
+        = U.at( iCell, V::Irho, V::Ie_tot, V::Irho_vx, V::Irho_vy, V::Ie_int );
       Kokkos::atomic_add( &rho, u.rho );
       Kokkos::atomic_add( &e_tot, u.e_tot );
       Kokkos::atomic_add( &rho_u, u.rho_u );
       Kokkos::atomic_add( &rho_v, u.rho_v );
+      Kokkos::atomic_add( &e_int, u.e_int );
     }
   }
 
@@ -212,13 +223,13 @@ public:
     PrimState q{};
     if( ndim == 3 )
     {
-      dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.w )
-        = Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Iw );
+      dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.w, q.eint )
+        = Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Iw, V::Ie_int );
     }
     else 
     {
-      dyablo_tuple_tie( q.rho, q.p, q.u, q.v)
-        = Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv);
+      dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.eint )
+        = Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Ie_int );
     }
     return q;
   }
@@ -231,13 +242,13 @@ public:
 
     if( ndim == 3 )
     {
-      Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Iw )
-        = dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.w );
+      Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Iw, V::Ie_int )
+        = dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.w, q.eint );
     }
     else 
     {
-      Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv )
-        = dyablo_tuple_tie( q.rho, q.p, q.u, q.v );
+      Q.at( iCell, V::Irho, V::Ip, V::Iu, V::Iv, V::Ie_int )
+        = dyablo_tuple_tie( q.rho, q.p, q.u, q.v, q.eint );
     }
   }
 
@@ -252,7 +263,8 @@ public:
             p, 
             U.rho_u/U.rho, 
             U.rho_v/U.rho, 
-            (ndim == 3 ? U.rho_w/U.rho : 0.0)};
+            (ndim == 3 ? U.rho_w/U.rho : 0.0),
+            U.e_int/U.rho};
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -266,7 +278,8 @@ public:
             E, 
             Q.rho*Q.u, 
             Q.rho*Q.v, 
-            (ndim ==3 ? Q.rho*Q.w : 0.0)};
+            (ndim ==3 ? Q.rho*Q.w : 0.0),
+            Q.rho*Q.eint};
   }
 };
 
@@ -295,7 +308,8 @@ public:
     })
   {}
 
-protected:
+public:
+  /// Also returns the contact velocity ustar (needed for the dual-energy P div(u) term)
   KOKKOS_INLINE_FUNCTION
   ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir, real_t& ustar ) const
   {
@@ -306,7 +320,6 @@ protected:
     return flux;
   }
 
-public:
   KOKKOS_INLINE_FUNCTION
   ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir ) const
   {
@@ -325,9 +338,9 @@ private:
       case IX:
         return q;
       case IY:
-        return PrimState{q.rho, q.p, q.v, q.u, q.w};
+        return PrimState{q.rho, q.p, q.v, q.u, q.w, q.eint};
       case IZ:
-        return PrimState{q.rho, q.p, q.w, q.v, q.u};
+        return PrimState{q.rho, q.p, q.w, q.v, q.u, q.eint};
       default:
         DYABLO_ASSERT_KOKKOS_DEBUG(false, "invalid component");
         return PrimState{};
@@ -342,9 +355,9 @@ private:
       case IX:
         return u;
       case IY:
-        return ConsState{u.rho, u.e_tot, u.rho_v, u.rho_u, u.rho_w};
+        return ConsState{u.rho, u.e_tot, u.rho_v, u.rho_u, u.rho_w, u.e_int};
       case IZ:
-        return ConsState{u.rho, u.e_tot, u.rho_w, u.rho_v, u.rho_u};
+        return ConsState{u.rho, u.e_tot, u.rho_w, u.rho_v, u.rho_u, u.e_int};
       default:
         DYABLO_ASSERT_KOKKOS_DEBUG(false, "invalid component");
         return ConsState{};
@@ -448,9 +461,11 @@ private:
     if (flux.rho > 0) {
       flux.rho_v = flux.rho*qleft.v;
       flux.rho_w = flux.rho*qleft.w;
+      flux.e_int = flux.rho*qleft.eint; // advective flux of internal energy (dual energy)
     } else {
       flux.rho_v = flux.rho*qright.v;
       flux.rho_w = flux.rho*qright.w;
+      flux.e_int = flux.rho*qright.eint;
     }
 
     return flux;
@@ -515,6 +530,10 @@ private:
 public:
   KOKKOS_INLINE_FUNCTION
   constexpr static bool has_postProcess()
+  {return true;}
+
+  KOKKOS_INLINE_FUNCTION
+  constexpr static bool has_dual_energy()
   {return true;}
 
   KOKKOS_INLINE_FUNCTION

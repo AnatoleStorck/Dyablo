@@ -431,6 +431,8 @@ private:
 
   std::string cooling_table;
   real_t Zsolar;
+  real_t gamma0;
+  bool dual_energy; // if true, thermal pressure comes from e_int
 
   Kokkos::View<real_t***, Kokkos::LayoutRight> C, H, mu;
   Kokkos::View<real_t***, Kokkos::LayoutRight> C_metals, H_metals;
@@ -447,7 +449,9 @@ public:
     timers(timers),
     policy_params(Policy::getParams(configMap)),
     cooling_table(configMap.getValue<std::string>("cooling", "grackle_table")),
-    Zsolar(configMap.getValue<real_t>("cooling", "Zsolar", 0.014))
+    Zsolar(configMap.getValue<real_t>("cooling", "Zsolar", 0.014)),
+    gamma0(configMap.getValue<real_t>("hydro", "gamma0", 1.4)),
+    dual_energy(configMap.getValue<std::string>("hydro", "update", "HydroUpdate_hancock").find("dual_energy") != std::string::npos)
   {
     {
       using Arr3d = Kokkos::View<real_t***, Kokkos::LayoutRight>;
@@ -567,15 +571,25 @@ public:
     auto code_pressure = Units::code_units().getUnit<Units::Pressure>();
 
     real_t Zsolar = this->Zsolar;
+    const real_t gamma_m1 = this->gamma0 - 1.0;
+    const bool dual_energy = this->dual_energy;
 
     foreach_cell.foreach_cell( "Cooling::update", Uin.getShape(),
       KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell) {
+        // Read outside of `if constexpr` so that it is captured by the device lambda
+        [[maybe_unused]] const bool dual_energy_on = dual_energy;
+
         ConsState u = policy.getConsState(Uin, iCell);
         PrimState q = policy.consToPrim(u);
 
+        real_t p_thermal = q.p;
+        if constexpr ( Policy::has_dual_energy() )
+          if( dual_energy_on )
+            p_thermal = gamma_m1 * u.e_int;
+
         // Initial state
         auto rho_physical = Units::supercomoving_to_physical<Units::Density>(q.rho, aexp) * code_density;
-        auto P_physical = Units::supercomoving_to_physical<Units::Pressure>(q.p, aexp) * code_pressure;
+        auto P_physical = Units::supercomoving_to_physical<Units::Pressure>(p_thermal, aexp) * code_pressure;
         real_t nH = (rho_physical * XH).convert_to(mp_per_cc);
         real_t log_nH = log10(nH);
 
@@ -605,10 +619,13 @@ public:
           T_over_mu = Tend / mu;
         }
         P_physical = T_over_mu * K * rho_physical / mp_over_kb;
-        q.p = Units::physical_to_supercomoving<Units::Pressure>(P_physical.convert_to(code_pressure), aexp);
+        const real_t p_thermal_new = Units::physical_to_supercomoving<Units::Pressure>(P_physical.convert_to(code_pressure), aexp);
 
         // Update state
-        u = policy.primToCons(q);
+        const real_t delta_e_int = (p_thermal_new - p_thermal) / gamma_m1;
+        u.e_tot += delta_e_int;
+        if constexpr ( Policy::has_dual_energy() )
+          u.e_int += delta_e_int;
         policy.setConsState(Uin, iCell, u);
     });
 

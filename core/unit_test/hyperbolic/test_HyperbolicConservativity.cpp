@@ -213,6 +213,11 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
                                 timers);
 
     initial_conditions->init(U);
+
+    // Compute_dt_hydro is also used for MHD : it reads the Hydro state, which includes e_int
+    // TODO: also add dual energy to MHD policy so this is not needed anymore 🗿
+    if( has_mhd && !U.has_field("e_int") )
+      U.new_fields({"e_int"});
   }
 
   int hydro_ghost_count;
@@ -265,6 +270,8 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
 
       // TODO automatic new fields according to kernel
       U.new_fields({"rho_next", "e_tot_next", "rho_vx_next", "rho_vy_next", "rho_vz_next"});
+      if( !has_mhd )
+        U.new_fields({"e_int_next"}); // dual-energy internal energy (Hydro state)
       if( has_mhd ) {
         U.new_fields({"Bx_next", "By_next", "Bz_next"});
         if ( is_glm ) {
@@ -278,6 +285,8 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
 
       U.move_field( "rho", "rho_next" ); 
       U.move_field( "e_tot", "e_tot_next" ); 
+      if( !has_mhd )
+        U.move_field( "e_int", "e_int_next" );
       U.move_field( "rho_vx", "rho_vx_next" ); 
       U.move_field( "rho_vy", "rho_vy_next" ); 
       U.move_field( "rho_vz", "rho_vz_next" );
