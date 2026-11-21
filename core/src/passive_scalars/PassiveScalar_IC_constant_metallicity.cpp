@@ -299,9 +299,6 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
             { "Fe",     { 26,  26 + 1,  55.854,      3.16E-05,      0.01 } },
     };
 
-    // Grevesse (2010) solar hydrogen mass fraction (only used for nCO)
-    const real_t X = 0.7380;
-
     // Mass fraction of the element of each ion :
     //   X_elem = (n_elem/n_H) * A_elem / sum_k (n_k/n_H) * A_k
     // with n_elem/n_H the solar abundance (TOTAL, gas + dust), scaled by the metallicity for
@@ -329,15 +326,18 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
         elem_mass_frac_host[i] = elem_mass_weight.at(ion_elems[i]) / total_mass_weight;
 
 
-    auto amu_per_cc     = Units::amu() / Units::cm3();
-    auto code_density   = Units::code_units().getUnit<Units::Density>();
-    auto code_pressure  = Units::code_units().getUnit<Units::Pressure>();
-    auto mp_over_kb     = Units::PROTON_MASS() / Units::KBOLTZ();
-    auto K              = Units::Kelvin();
+    // Code units are only needed for CIE initialization
+    real_t T_over_mu_factor = 0.0;
+    if( cie_init ) {
+      auto code_density   = Units::code_units().getUnit<Units::Density>();
+      auto code_pressure  = Units::code_units().getUnit<Units::Pressure>();
+      auto mp_over_kb     = Units::PROTON_MASS() / Units::KBOLTZ();
+      auto K              = Units::Kelvin();
 
-    // Pre-compute the (code_pressure / code_density * mp / kB) -> Kelvin conversion factor
-    // so that T_over_mu [K] = (p_code / rho_code) * T_over_mu_unit_factor
-    const real_t T_over_mu_factor = ( (1.0 * code_pressure) / (1.0 * code_density) * mp_over_kb ).convert_to(K);
+      // Pre-compute the (code_pressure / code_density * mp / kB) -> Kelvin conversion factor
+      // so that T_over_mu [K] = (p_code / rho_code) * T_over_mu_unit_factor
+      T_over_mu_factor = ( (1.0 * code_pressure) / (1.0 * code_density) * mp_over_kb ).convert_to(K);
+    }
 
     const real_t gamma_m1 = gamma0 - 1.0;
 
@@ -366,7 +366,6 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
                 KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell_U )
     {
         const real_t rho = Uhydro.at(iCell_U, IRHO);
-        const real_t nH = (rho * code_density.convert_to(amu_per_cc)) * X;
 
         // Compute T/mu (in K) from the local hydro state when CIE init is active.
         real_t T_over_mu = 0.0;
@@ -382,7 +381,7 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
         }
 
         if ( CO_exists ) {
-          Uout.at(iCell_U, iCO) = nH * 1e-20; // some small number whatever
+          Uout.at(iCell_U, iCO) = 1e-20; // some small number whatever
         }
 
         // Do the ion mass fractions
