@@ -67,7 +67,7 @@ public:
     Timers&           timers, 
     ParabolicTermType term_type)
    : foreach_cell(foreach_cell),
-     configMap(configMap),
+     configMap(configMap.clone()),
      timers(timers),
      term_type(term_type),
      gamma0( configMap.getValue<real_t>("hydro","gamma0", 1.4) ),
@@ -181,7 +181,7 @@ public:
 
   // Attributes
   ForeachCell &foreach_cell;
-  ConfigMap   &configMap;
+  ConfigMap    configMap;
   Timers      &timers;
 
   ParabolicTermType term_type;

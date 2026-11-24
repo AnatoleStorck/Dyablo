@@ -18,7 +18,7 @@ if not os.path.exists(xmf_filename):
 reader = pyablo.XdmfReader()
 amr_series = reader.readTimeSeries(xmf_filename)
 part_series = reader.readTimeSeries(
-    xmf_filename.replace("main", "particles_particles_main")
+    xmf_filename.replace("main", "particles_stars_main")
 )
 
 m_gas, m_part = [], []
