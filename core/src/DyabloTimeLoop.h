@@ -566,24 +566,22 @@ public:
       std::vector<std::string> rad_updaters_ids = configMap.getValue<std::vector<std::string>>("rad", "update", {});
       std::set<std::string> all_groups;
       for (auto rad_updater_id: rad_updaters_ids) {
-        auto [_id_base, uid] = getPluginIdAndUid(rad_updater_id);
-
         auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_updater_id, configMap);
+        std::string group_name = configMap_copy.getValue<std::string>("rad", "group_name", "rad");
         this->rad_updaters.push_back({
-          uid,
+          group_name,
           HyperbolicUpdateFactory::make_instance( id_base,
             configMap_copy,
             m_foreach_cell,
           timers)
         });
-        std::string group_name = uid.empty() ? "rad" : (uid);
-        DYABLO_ASSERT_HOST_RELEASE( all_groups.find(group_name) == all_groups.end(), "Multiple rad updaters have the same uid=`" << group_name << "`. Please provide different uid." );
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find(group_name) == all_groups.end(), "Multiple rad updaters have the same group_name=`" << group_name << "`. Please set a different [rad:<uid>]/group_name for each rad updater." );
         all_groups.insert(group_name);
       }
 
       // Make sure none is called `rad`, unless there is only one
       if (all_groups.size() > 1)
-        DYABLO_ASSERT_HOST_RELEASE( all_groups.find("rad") == all_groups.end(), "Multiple rad updaters defined but one of them has empty uid. Please provide a uid for each rad updater." );
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find("rad") == all_groups.end(), "Multiple rad updaters defined but one of them has no group_name. Please set [rad:<uid>]/group_name for each rad updater." );
     }
 
 
@@ -857,8 +855,8 @@ public:
       fields_to_exchange.push_back("gphi");
     }
 
-    for (auto &[uid, rad_updater] : rad_updaters) {
-      const std::string suffix = (uid.empty() ? "" : "_" + uid);
+    for (auto &[group_name, rad_updater] : rad_updaters) {
+      const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
       fields_to_exchange.push_back("e_rad" + suffix);
       fields_to_exchange.push_back("fx_rad" + suffix);
       fields_to_exchange.push_back("fy_rad" + suffix);
@@ -930,8 +928,8 @@ public:
 
       godunov_updater->update( U, m_scalar_data );
 
-      for (auto &[uid, rad_updater] : rad_updaters) {
-        const std::string suffix = (uid.empty() ? "" : "_" + uid);
+      for (auto &[group_name, rad_updater] : rad_updaters) {
+        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
         U.new_fields({
           "e_rad" + suffix + "_next",
           "fx_rad" + suffix + "_next",
@@ -973,8 +971,8 @@ public:
           U.move_field( "psi", "psi_next" );
       }
 
-      for (auto &[uid, rad_updater] : rad_updaters) {
-        const std::string suffix = (uid.empty() ? "" : "_" + uid);
+      for (auto &[group_name, rad_updater] : rad_updaters) {
+        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
         U.move_field( "e_rad" + suffix, "e_rad" + suffix + "_next" );
         U.move_field( "fx_rad" + suffix, "fx_rad" + suffix + "_next" );
         U.move_field( "fy_rad" + suffix, "fy_rad" + suffix + "_next" );
