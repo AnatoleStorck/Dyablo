@@ -72,6 +72,7 @@ cd ../../..
 run_and_verify test_cooling.ini "validate_cooling.py cooling_main.xmf 0.05 ../../../cooling/cooling.png" cooling
 
 run_and_verify test_star_feedback.ini "validate_star_feedback.py feedback_main.xmf 1e-10" star_feedback
+run_and_verify test_star_rad_feedback.ini "validate_star_rad_feedback.py rad_feedback_main.xmf 1e-10" star_rad_feedback
 
 run_and_verify test_dual_energy_cold_flow.ini "validate_dual_energy.py dual_energy_cold_flow_main.xmf 1e3" dual_energy_cold_flow
 
