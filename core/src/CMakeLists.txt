@@ -37,6 +37,7 @@ set( plugins_src
     ${CMAKE_CURRENT_SOURCE_DIR}/refine_condition/RefineCondition_mass.cpp    
     ${CMAKE_CURRENT_SOURCE_DIR}/refine_condition/RefineCondition_jeans.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/refine_condition/RefineCondition_downflows.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/refine_condition/RefineCondition_sink.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/refine_condition/RefineCondition_multiple.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_tracers_move.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_NGP_move.cpp
@@ -47,6 +48,8 @@ set( plugins_src
     ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_TSC_density.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_star_formation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_feedback.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_sink_formation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/particles/ParticleUpdate_sink_accretion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/parabolic/ParabolicUpdate_explicit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source_terms/SourceUpdate_Cooling_FF.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/source_terms/SourceUpdate_GLM.cpp

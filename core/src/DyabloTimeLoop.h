@@ -886,7 +886,8 @@ public:
     {
       for (auto &updater : particle_position_updaters)
         updater->update( U, m_scalar_data );
-      U.distributeParticles("particles");
+      // Each updater can move a different array (e.g. ParticleUpdate_CIC_move:<uid>)
+      U.distributeAllParticles();
     }
 
     // Update hydro
