@@ -35,7 +35,7 @@ public:
         Timers& timers )
   : analytical_formula(configMap),
     refine_condition( RefineConditionFactory::make_instance( 
-        configMap.getValue<std::string>("amr", "markers_kernel", "RefineCondition_second_derivative_error"),
+        "RefineCondition_multiple", // Instanciates and merges every condition listed in amr/markers_kernel
         configMap,
         foreach_cell,
         timers

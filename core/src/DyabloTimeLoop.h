@@ -428,8 +428,9 @@ public:
     }
     m_scalar_data.set<real_t>("dt", 1.0); // Setting initial value for dt to avoid problems with MHD kernels
 
-    std::string refine_condition_id = configMap.getValue<std::string>("amr", "markers_kernel", "RefineCondition_second_derivative_error");
-    this->refine_condition = RefineConditionFactory::make_instance( refine_condition_id,
+    std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
+    // Instanciates and merges every condition listed in amr/markers_kernel
+    this->refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple",
       configMap,
       m_foreach_cell,
       timers
@@ -486,7 +487,10 @@ public:
         for( const std::string& id : initial_conditions_ids )
           std::cout << "`" << id << "` ";
       std::cout << std::endl;
-      std::cout << "Refine condition   : " << refine_condition_id << std::endl;
+      std::cout << "Refine condition   : ";
+        for( const std::string& id : refine_condition_ids )
+          std::cout << "`" << id << "` ";
+        std::cout << std::endl;
       std::cout << "Compute dt         : ";
         for( const std::string& id : compute_dt_ids )
           std::cout << "`" << id << "` ";
