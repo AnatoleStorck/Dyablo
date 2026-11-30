@@ -46,6 +46,11 @@ public:
     
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
     const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
+
+    // No particle on this rank (e.g. no sink formed yet) : no constraint
+    if( Ppos.getNumParticles() == 0 )
+      return std::numeric_limits<real_t>::max();
+
     UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"vx", IVX},{"vy", IVY},{"vz", IVZ}} );
 
     constexpr real_t small_v = 1.0e-10;
