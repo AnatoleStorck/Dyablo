@@ -62,6 +62,13 @@ for amr_fname, part_fname in zip(amr_series, part_series):
         # Formation time should be less than current time
         np.testing.assert_array_less(tp, t[-1])
 
+        # No feedback: stars keep their birth mass
+        np.testing.assert_allclose(part_snap["birth_mass"][:], mm, rtol=rtol)
+
+        # Star ids are unique
+        ids = part_snap["id"][:]
+        assert len(np.unique(ids)) == len(ids), "Star ids should be unique"
+
     m_gas.append(mg)
     m_gas_all.append(vol_g * np.asarray(snap.getDensity(cells)))
     m_part.append(mp)

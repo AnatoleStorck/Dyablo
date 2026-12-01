@@ -38,7 +38,7 @@ namespace rand {
 
             while ((Repar * Norm <= RandNum) & (PoissNum <= NpoissonLimitx10)) {
                 ++PoissNum;
-                Proba += lambda / PoissNum;
+                Proba *= lambda / PoissNum;
                 Repar += Proba;
             }
         } else {
@@ -64,13 +64,18 @@ public:
           ConfigMap& configMap,
           ForeachCell& foreach_cell,
           Timers& timers)
-  : foreach_cell(foreach_cell),
-    foreach_particle(foreach_cell.get_amr_mesh(), configMap),
-    timers(timers),
-    policy_params(Policy_Params::from_configMap(configMap)),
-    cosmology( configMap.getValue<bool>("cosmology", "active", false) ),
-    particle_array_name(configMap.getValue<std::string>("star_formation", "array_name")),
+  : foreach_cell          ( foreach_cell ),
+    foreach_particle      ( foreach_cell.get_amr_mesh(), configMap ),
+    timers                ( timers ),
+    policy_params         ( Policy_Params::from_configMap(configMap) ),
+    cosmology             ( configMap.getValue<bool>("cosmology", "active", false) ),
+    particle_array_name   ( configMap.getValue<std::string>("star_formation", "array_name") ),
     rho_threshold_physical( configMap.getValue_in_code_unit<Units::Density>("star_formation", "density_threshold", "10 proton_mass/cm**3") ),
+    Z_over_Zsun           ( configMap.getValue<real_t>("constant_metallicity", "Z_over_Zsun", 1.0) ), // used if no metallicity field
+    epsilon_star          ( configMap.getValue<real_t>("star_formation", "epsilon_star") ),
+    passive_scalars_names ( configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names", {}) ),
+    seed                  ( 100 ),
+    rand_pool             ( seed*GlobalMpiSession::get_comm_world().MPI_Comm_rank()+1 ),
     P_over_rho_threshold_physical(
       configMap.getValue_in_code_unit<Units::Temperature>("star_formation", "temperature_threshold", "1e4 K") *
       Units::constant_to_code_units(Units::KBOLTZ() / Units::PROTON_MASS())
@@ -92,10 +97,7 @@ public:
       const real_t omegam = configMap.getValue<real_t>("cosmology", "omegam", 0.3);
 
       return rhoc * omegam * Delta;
-    }()),
-    epsilon_star    ( configMap.getValue<real_t>("star_formation", "epsilon_star") ),
-    seed            ( 100 ),
-    rand_pool       ( seed*GlobalMpiSession::get_comm_world().MPI_Comm_rank()+1)
+    }())
   {
     const uint32_t level_max = configMap.getValue<uint32_t>("amr", "level_max");
 
@@ -158,6 +160,17 @@ public:
     if (has_metallicity)
       UinZ = U.getAccessor( {{"metallicity", 0}} );
 
+    // scale the passive scalars with the gas density
+    std::set<std::string> depleted_names( passive_scalars_names.begin(), passive_scalars_names.end() );
+    if (has_metallicity)
+      depleted_names.insert( "metallicity" );
+    std::vector<UserData::FieldAccessor_FieldInfo> depleted_fields;
+    for (const std::string& name : depleted_names)
+      depleted_fields.push_back( {name, (int)depleted_fields.size()} );
+    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT> Uin_depleted;
+    if (!depleted_fields.empty())
+      Uin_depleted = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( depleted_fields );
+
     auto isStarFormingCell = KOKKOS_LAMBDA( real_t rho, real_t P )
     {
       return (rho > rho_threshold) & ((P / rho) < P_over_rho_threshold);
@@ -201,22 +214,34 @@ public:
     // Third pass, spawn star particles in star forming cells
     U.new_ParticleArray("spawned_particles", n_star_forming_cells);
     U.new_ParticleAttribute("spawned_particles", "mass");
+    U.new_ParticleAttribute("spawned_particles", "birth_mass");
     U.new_ParticleAttribute("spawned_particles", "vx");
     U.new_ParticleAttribute("spawned_particles", "vy");
     U.new_ParticleAttribute("spawned_particles", "vz");
     U.new_ParticleAttribute("spawned_particles", "birth_time");
+    U.new_ParticleAttribute("spawned_particles", "id");
     U.new_ParticleAttribute("spawned_particles", "metallicity");
+
+    // Ensure the destination particle array exists
+    if( !U.has_ParticleArray( particle_array_name ) )
+    {
+      U.new_ParticleArray( particle_array_name, 0 );
+      for( const char* attr : { "mass", "birth_mass", "vx", "vy", "vz", "birth_time", "id", "metallicity" } )
+        U.new_ParticleAttribute( particle_array_name, attr );
+    }
 
     { // scope guard important to avoid keeping references to "spawned_particles" array
       enum VarIndex_particle{
-        IMASS, IVX, IVY, IVZ, IBIRTH_TIME, IMETALLICITY
+        IMASS, IBIRTHMASS, IVX, IVY, IVZ, IBIRTH_TIME, IID, IMETALLICITY
       };
       UserData::ParticleAccessor Pnew_data = U.getParticleAccessor( "spawned_particles", {
         {"mass", IMASS},
+        {"birth_mass", IBIRTHMASS},
         {"vx", IVX},
         {"vy", IVY},
         {"vz", IVZ},
         {"birth_time", IBIRTH_TIME},
+        {"id", IID},
         {"metallicity", IMETALLICITY}
       } );
 
@@ -227,6 +252,8 @@ public:
       const auto& rand_pool = this->rand_pool;
 
       int Nstar_formed = 0;
+
+      const real_t Z_over_Zsun = this->Z_over_Zsun;
 
       foreach_particle.reduce_particle( "fill_spawned_particles", Pnew,
         KOKKOS_LAMBDA (ParticleData::ParticleIndex iPart, int& Nstar_formed)
@@ -266,15 +293,22 @@ public:
           Mparticle = FMIN(Nstar * Mstar, 0.9 * Mcell);
         }
 
-        Pnew_data.at(iPart, IMASS) = Mparticle;
-        if (has_metallicity) {
-          real_t Zcell = UinZ.at_ivar(iCell, 0) / q.rho;
-          Pnew_data.at(iPart, IMETALLICITY) = Zcell;
-          // Need to update cell metallicity to account for change in density
-          UinZ.at_ivar(iCell, 0) -= Zcell * Mparticle / Vcell;
+        Pnew_data.at(iPart, IMASS)      = Mparticle;
+        Pnew_data.at(iPart, IBIRTHMASS) = Mparticle;
+        if (has_metallicity)
+          Pnew_data.at(iPart, IMETALLICITY) = UinZ.at_ivar(iCell, 0) / q.rho;
+        else
+          Pnew_data.at(iPart, IMETALLICITY) = Z_over_Zsun * 0.0134; // Assuming constant metallicity
+
+        // Deplete the gas, passive scalars and metallicity following SF
+        const real_t rho_old = q.rho;
+        q.rho -= Mparticle / Vcell;
+        if (Mparticle > 0) {
+          const real_t rho_factor = q.rho / rho_old;
+          for (int ivar = 0; ivar < Uin_depleted.nbFields(); ++ivar)
+            Uin_depleted.at_ivar(iCell, ivar) *= rho_factor;
         }
 
-        q.rho -= Mparticle / Vcell;
         auto u_out = policy.primToCons( q );
         policy.setConsState( Uin, iCell, u_out );
 
@@ -282,6 +316,44 @@ public:
 
       if (Nstar_formed > 0)
         std::cout << "Formed " << Nstar_formed << " star particles" << std::endl;
+
+      // Give unique ids to the new stars if the 'id' attribute exists
+      if( U.has_ParticleAttribute( particle_array_name, "id" ) )
+      {
+        auto P = U.getParticleArray( particle_array_name );
+        UserData::ParticleAccessor Pid = U.getParticleAccessor( particle_array_name, {{"id", 0}} );
+
+        real_t id_max;
+        foreach_particle.reduce_particle( "max_star_id", P,
+          KOKKOS_LAMBDA( ParticleData::ParticleIndex iPart, real_t& m )
+        {
+          m = FMAX( m, Pid.at(iPart, 0) );
+        }, Kokkos::Max<real_t>(id_max) );
+
+        // Get the global maximum id across all ranks
+        const MpiComm& comm = GlobalMpiSession::get_comm_world();
+        real_t id_max_global;
+        comm.MPI_Allreduce( &id_max, &id_max_global, 1, MpiComm::MPI_Op_t::MAX );
+
+        // Number of new stars formed on this rank, and up to this rank (inclusive)
+        const uint64_t n_formed = Nstar_formed;
+        uint64_t n_formed_upto_rank;
+        comm.MPI_Scan( &n_formed, &n_formed_upto_rank, 1, MpiComm::MPI_Op_t::SUM );
+
+        // Starting id for the new stars on this rank
+        const real_t id_first = FMAX( id_max_global + 1, 0 ) + (n_formed_upto_rank - n_formed);
+
+        // Assign unique ids through a scan (only assigned if particle formed, i.e mass > 0)
+        foreach_particle.scan_particle( "assign_star_ids", Pnew,
+          KOKKOS_LAMBDA( ParticleData::ParticleIndex iPart, uint64_t& index, const bool final )
+        {
+          const bool formed = Pnew_data.at(iPart, IMASS) != 0;
+          if( final && formed ) // only assign the ID on the final pass
+            Pnew_data.at(iPart, IID) = id_first + index;
+          if( formed )
+            index++;
+        });
+      }
     }
 
     // Merge spawned_particles to particles ignoring particles with mass=0
@@ -298,13 +370,15 @@ private:
   bool cosmology;
   std::string particle_array_name;
 
-  real_t rho_threshold_physical, P_over_rho_threshold_physical;
-  real_t rho_m;
+  real_t rho_threshold_physical;
+  real_t Z_over_Zsun;
   real_t epsilon_star;
+  std::vector<std::string> passive_scalars_names;
   real_t vol_min;
   int seed;
   rand::RNGPool rand_pool;
-
+  real_t P_over_rho_threshold_physical;
+  real_t rho_m;
 };
 
 } // namespace dyablo

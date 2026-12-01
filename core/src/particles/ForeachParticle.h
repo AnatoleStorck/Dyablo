@@ -59,6 +59,13 @@ public:
     reduce_particle(kernel_name, iter_space, f, Kokkos::Sum<Value_t>(reducer)...);
   }
 
+  template <typename Function>
+  void scan_particle(const std::string &kernel_name, const ParticleArray &iter_space,
+                     const Function &f) const
+  {
+    Kokkos::parallel_scan( kernel_name, iter_space.getNumParticles(), f );
+  }
+
   ViewCommunicator get_distribute_communicator(const ParticleArray& particles_in)
   {
     const LightOctree& lmesh = pmesh.getLightOctree();
