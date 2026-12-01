@@ -68,7 +68,7 @@ void helper()
     // Device RNG should match host RNG called sequentially
     EXPECT_EQ(draws_h(index, 0), rng.next_uint64());
     EXPECT_EQ(uniforms_h(index, 0), rng.drand());
-    EXPECT_EQ(normals_h(index, 0), rng.normal());
+    EXPECT_NEAR(normals_h(index, 0), rng.normal(), 1e-12);   // Note: due to different handling of transcendantal functions, we can't test EXACT match here
     EXPECT_EQ(poisson_h(index, 0), rng.poisson(5.0));
 
     // Host arrays should match
@@ -115,8 +115,10 @@ TEST(CellRandom, CoordinatesAndDistributions)
   double uniform_sum = 0;
   double normal_sum = 0, normal_square_sum = 0;
   double poisson_sum = 0, poisson_square_sum = 0;
+  double poisson_large_sum = 0, poisson_large_square_sum = 0;
   constexpr int n = 1'000'000;
   constexpr double lam = 5.67;
+  constexpr double lam_big = 218.1234;
   for (int i = 0; i < n; ++i) {
     const double u = rng.drand();
     ASSERT_GT(u, 0.0);
@@ -130,6 +132,10 @@ TEST(CellRandom, CoordinatesAndDistributions)
     const int k = rng.poisson(lam);
     poisson_sum += k;
     poisson_square_sum += (k - lam) * (k - lam);
+
+    const int k2 = rng.poisson(lam_big);
+    poisson_large_sum += k2;
+    poisson_large_square_sum += (k2 - lam_big) * (k2 - lam_big);
   }
   // Tolerance of 5 sigmas
   const double tol = 5 / std::sqrt(n);
@@ -138,6 +144,14 @@ TEST(CellRandom, CoordinatesAndDistributions)
   EXPECT_NEAR(normal_sum / n, 0.0, tol);
   EXPECT_NEAR(normal_square_sum / n, 1.0, tol);
 
-  EXPECT_NEAR(poisson_sum / n, lam, tol);
-  EXPECT_NEAR(poisson_square_sum / n, lam, tol);
+  const double poisson_mean_tol = 5 * std::sqrt(lam / n);
+  const double poisson_variance_tol = 5 * std::sqrt((lam + 2 * lam * lam) / n);
+  EXPECT_NEAR(poisson_sum / n, lam, poisson_mean_tol);
+  EXPECT_NEAR(poisson_square_sum / n, lam, poisson_variance_tol);
+
+  const double poisson_large_mean_tol = 5 * std::sqrt(lam_big / n);
+  const double poisson_large_variance_tol = 5 * std::sqrt((lam_big + 2 * lam_big * lam_big) / n);
+  EXPECT_NEAR(poisson_large_sum / n, lam_big, poisson_large_mean_tol);
+  EXPECT_NEAR(poisson_large_square_sum / n, lam_big, poisson_large_variance_tol);
+
 }

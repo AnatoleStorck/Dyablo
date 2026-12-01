@@ -66,7 +66,11 @@ public:
     return (double(next_uint64() >> 12) + 0.5) * 0x1p-52;
   }
 
-  // Transcendental functions may round differently across backends.
+  /** Draw from a unit-variance zero-mean normal distribution.
+   *
+   * NOTE: transcendental functions may round differently across backends.
+  */
+
   KOKKOS_INLINE_FUNCTION
   double normal()
   {
@@ -76,6 +80,11 @@ public:
            Kokkos::cos(2 * Kokkos::numbers::pi * v);
   }
 
+  /** Draw from a Poisson distribution with mean lambda
+   *
+   * NOTE: for large values of lambda (>100), we instead draw
+   * from a normal distribution for performance reasons.
+  */
   KOKKOS_INLINE_FUNCTION
   int poisson(const double lambda)
   {
