@@ -3,8 +3,25 @@
 #include <Kokkos_Core.hpp>
 #include <Kokkos_MathematicalFunctions.hpp>
 #include <cstdint>
+#include <string_view>
+
 
 namespace dyablo { namespace rand {
+
+/** Convenience function to generate a hash from a string.
+  * This can e.g. be used to initialize one random number generator
+  * per plugin (given the plugin name)
+
+  * This implements the Fowler–Noll–Vo hash function
+  * (https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function)
+*/
+uint64_t hash(const std::string_view s)
+{
+    uint64_t h = uint64_t(0xcbf29ce484222325ULL);
+    for (unsigned char c : s)
+        h = (h ^ c) * uint64_t(0x100000001b3ULL);
+    return h;
+}
 
 /** Per-cell random stream, independent of execution order, backend and MPI partition.
  * Construct once per cell and step; repeated draws advance a private counter.
@@ -15,30 +32,30 @@ class CellRandom
 {
 public:
   KOKKOS_INLINE_FUNCTION
-  CellRandom(uint64_t step, uint64_t x, uint64_t y, uint64_t z,
-             uint32_t level, uint64_t stream = 0)
-    : key(mix(step))
+  CellRandom(uint64_t seed, uint64_t x, uint64_t y, uint64_t z,
+             uint32_t level)
+    : key(mix(seed))
   {
-    initialize(x, y, z, level, stream);
+    initialize(x, y, z, level);
   }
 
   template<class CellIndex, class LightOctree>
   KOKKOS_INLINE_FUNCTION
-  CellRandom(uint64_t step, const CellIndex& cell, const LightOctree& mesh,
-             uint64_t stream = 0)
-    : key(mix(step))
+  CellRandom(uint64_t seed, const CellIndex& cell, const LightOctree& mesh)
+    : key(mix(seed))
   {
     const auto oct = mesh.get_logical_coords(cell.iOct());
     // Widen before multiplying: block coordinates and dimensions are uint32_t.
     initialize(uint64_t(oct[0]) * cell.bx() + cell.i(),
                uint64_t(oct[1]) * cell.by() + cell.j(),
                uint64_t(oct[2]) * cell.bz() + cell.k(),
-               mesh.getLevel(cell.iOct()), stream);
+               mesh.getLevel(cell.iOct()));
   }
 
   KOKKOS_INLINE_FUNCTION
   uint64_t next_uint64()
   {
+    // 0x9e3779b97f4a7c15 = 2^64 / golden_ratio, from SplitMix64
     return mix(key + uint64_t(0x9e3779b97f4a7c15ULL) * (++counter));
   }
 
@@ -59,11 +76,33 @@ public:
            Kokkos::cos(2 * Kokkos::numbers::pi * v);
   }
 
+  KOKKOS_INLINE_FUNCTION
+  int poisson(const double lambda)
+  {
+    constexpr double LAMBDA_THRESHOLD = 100.0;  // Threshold for switching to Gaussian approximation
+    const double L = Kokkos::exp(-lambda);
+    double p = 1.0;
+    int k = 0;
+
+    // Large values of lambda: use Gaussian approximation
+    if (lambda > LAMBDA_THRESHOLD) {
+      const double x = lambda + Kokkos::sqrt(lambda) * normal();
+      return static_cast<std::int64_t>(Kokkos::max(0.0, Kokkos::round(x)));
+    }
+
+    // Small values of lambda: use Knuth's algorithm
+    do {
+        ++k;
+        p *= drand();
+    } while (p > L);
+
+    return k - 1;
+  }
+
 private:
   KOKKOS_INLINE_FUNCTION
-  void initialize(uint64_t x, uint64_t y, uint64_t z, uint32_t level, uint64_t stream)
+  void initialize(uint64_t x, uint64_t y, uint64_t z, uint32_t level)
   {
-    key = mix(key ^ stream);
     key = mix(key ^ x);
     key = mix(key ^ y);
     key = mix(key ^ z);

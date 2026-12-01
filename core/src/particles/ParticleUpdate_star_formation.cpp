@@ -11,43 +11,6 @@
 
 namespace dyablo {
 
-namespace rand {
-    // ! Draw from a Poisson distribution
-    template<typename real_t>
-    KOKKOS_INLINE_FUNCTION
-    uint32_t poisson(const real_t lambda, CellRandom& rand_gen) {
-        // Adapted from https://github.com/ramses-organisation/ramses/blob/3ef7f32e8a194cb73d337d27dcef759bf0a2277d/amr/random.f90#L61
-
-        const uint32_t NPoissonLimit = 10;
-        const uint32_t NpoissonLimitx10 = 10 * NPoissonLimit;
-
-        uint32_t PoissNum;
-
-        if (lambda <= NPoissonLimit) {
-            const real_t Norm = exp(-lambda);
-            real_t Repar = 1;
-            real_t Proba = 1;
-            PoissNum = 0;
-
-            const real_t RandNum = rand_gen.drand();
-
-            while ((Repar * Norm <= RandNum) & (PoissNum <= NpoissonLimitx10)) {
-                ++PoissNum;
-                Proba *= lambda / PoissNum;
-                Repar += Proba;
-            }
-        } else {
-            const real_t GaussNum = FMAX(
-                rand_gen.normal() * SQRT(lambda) - 0.5 + lambda,
-                0.
-            );
-            PoissNum = std::round(GaussNum);
-        }
-
-        return PoissNum;
-    }
-}
-
 class ParticleUpdate_star_formation : public ParticleUpdate {
 public:
   using Policy = HyperbolicPolicy_State_Hydro;
@@ -242,7 +205,8 @@ public:
 
       ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
-      const uint64_t step = scalar_data.get<int>("iter");
+      // UID of the plugin to seed the RNG
+      const uint64_t plugin_uid = rand::hash("ParticleUpdate_star_formation");
 
       int Nstar_formed = 0;
 
@@ -279,8 +243,8 @@ public:
           real_t Mgas = dt * epsilon_star * Mcell / tstar;
 
           const real_t Nstar_mean = Mgas / Mstar;
-          rand::CellRandom rand_gen(step, iCell, cells.getLightOctree(), 100);
-          const uint32_t Nstar = rand::poisson(Nstar_mean, rand_gen);
+          rand::CellRandom rand_gen(plugin_uid, iCell, cells.getLightOctree());
+          const uint32_t Nstar = rand_gen.poisson(Nstar_mean);
 
           Nstar_formed += Nstar > 0 ? 1 : 0;
 
