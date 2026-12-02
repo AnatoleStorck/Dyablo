@@ -876,13 +876,21 @@ public:
     {
       if( !particle_update_densities.empty() )
       {
+        // Create new field containing total mass
         U.new_fields({"rho_g"});
-        for (auto &particle_update_density : particle_update_densities)
+
+        // Backup gas density
+        U.move_field("rho_bak", "rho");
+
+        for (auto &particle_update_density : particle_update_densities) {
+          // Particle updates assume rho to be the current density
+          // and update rho_g = rho + rho_particles
           particle_update_density->update( U, m_scalar_data );
 
-        // Backup rho without projected particles
-        U.move_field("rho_bak", "rho");
-        U.move_field("rho", "rho_g");
+          // rho ← rho_g, so that the next particle update
+          // sees the updated density
+          U.move_field("rho", "rho_g");
+        }
       }
 
       gravity_solver->update_gravity_field(U, m_scalar_data);
