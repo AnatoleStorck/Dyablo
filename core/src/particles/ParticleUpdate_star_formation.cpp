@@ -205,8 +205,11 @@ public:
 
       ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
-      // UID of the plugin to seed the RNG
-      const uint64_t plugin_uid = rand::hash("ParticleUpdate_star_formation");
+      // UID of the plugin to seed the RNG with iteration
+      const uint64_t plugin_uid = (
+        rand::hash("ParticleUpdate_star_formation") +
+        uint64_t(scalar_data.get<int>("iter"))
+      );
 
       int Nstar_formed = 0;
 
