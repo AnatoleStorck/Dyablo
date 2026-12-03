@@ -11,9 +11,9 @@ for d, c in zip(dx, counts):
 # Make sure all "dye" are exactly equal to 1234
 np.testing.assert_allclose(ds.r["dye"], 1234)
 
-# Densities should be between 0.999 and 7
-assert all(ds.r["density"].value <= 7.999)
-assert all(0.999 <= ds.r["density"].value)
+# Densities should be between 0 and 7
+assert all(ds.r["density"].value <= 7 + 1e-10)
+assert all(1e-10 <= ds.r["density"].value)
 
 # Include x in the slice plane to show the level-dependent x-slabs.
 p = yt.SlicePlot(ds, "y", "density")

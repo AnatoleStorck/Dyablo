@@ -22,9 +22,23 @@ for ilvl in range(1, 8):
     all_dx.append(np.full(n_cells, dx))
     data.append(np.broadcast_to(ilvl, (n_cells, Ncolumns)).copy())
 
+# Repeat the last entries once so that we have a full domain
+all_pos.append(np.column_stack((
+    np.full(n_cells, x_lower + 3 * dx / 2),
+    y.ravel(),
+    z.ravel(),
+)))
+all_dx.append(np.full(n_cells, dx))
+data.append(np.broadcast_to(ilvl, (n_cells, Ncolumns)).copy())
+
+
 all_pos = np.concatenate(all_pos).astype(np.float64, copy=False)
 all_dx = np.concatenate(all_dx).astype(np.float64, copy=False)
 data = np.concatenate(data).astype(np.float64, copy=False)
+
+# Make sure total energy is larger than kinetic energy
+data[:, columns.index("e_tot")] = 1/2 * ilvl ** 2 * ilvl * 10
+data[:, columns.index("rho")] += 1e-10
 
 # Make sure the positions are unique
 _, idx, counts = np.unique(all_pos, axis=0, return_index=True, return_counts=True)
