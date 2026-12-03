@@ -51,3 +51,4 @@ with h5py.File("fake_it.h5", "w") as f:
     f["dx"] = np.ascontiguousarray(all_dx)
     for icol, col_name in enumerate(columns):
         f[col_name] = np.ascontiguousarray(data[:, icol])
+

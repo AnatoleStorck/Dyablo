@@ -79,7 +79,7 @@ run_and_verify stromgren_cosmo.ini "validate_stromgren.py stromgren_main.xmf 0.1
 # Create fake ICs
 cd build/dyablo/bin
 python3 ../../../settings/ICs/create_external_HDF5_ICs.py
-run_and_verify test_external_HDF5_ICs.ini "validate_external_HDF5_ICs.py external_HDF5_ICs_main.xmf"
+run_and_verify test_external_HDF5_ICs.ini "validate_external_HDF5_ICs.py external_HDF5_ICs_main.xmf ../../../external_ICs/external_ICs.png" external_ICs
 
 echo "${err_count}/${run_count} runs failed"
 
