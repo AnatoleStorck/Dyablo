@@ -92,6 +92,36 @@ public:
     H5Sclose(filespace);
   }
 
+  void write_string_attribute( const std::string& varpath, const std::string& value )
+  {
+    auto slash_pos = varpath.find_last_of('/');
+    std::string group_path;
+    std::string attr_name;
+    if( slash_pos != std::string::npos )
+    {
+      group_path = varpath.substr(0, slash_pos);
+      attr_name = varpath.substr(slash_pos + 1);
+    }
+    else
+    {
+      attr_name = varpath;
+    }
+
+    hid_t group_id = get_group(group_path);
+    hid_t type_id = H5Tcopy(H5T_C_S1);
+    H5Tset_size(type_id, value.size() + 1);
+    H5Tset_strpad(type_id, H5T_STR_NULLTERM);
+    hid_t filespace = H5Screate(H5S_SCALAR);
+    hid_t attr = H5Acreate2(group_id, attr_name.c_str(), type_id, filespace, H5P_DEFAULT, H5P_DEFAULT);
+    H5Awrite(attr, type_id, value.c_str());
+
+    H5Aclose(attr);
+    H5Sclose(filespace);
+    H5Tclose(type_id);
+    if( group_id != m_hdf5_file )
+      H5Gclose(group_id);
+  }
+
   /**
    * Same as `collective_write_hint` but `global_extent` and `first_global_index`
    * are determined using MPI communications.
