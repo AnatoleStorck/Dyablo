@@ -242,6 +242,8 @@ public:
     }
 
     // Pass 2: add imported quantities to the remapped fields on the final mesh.
+    if (rank == 0)
+        std::cout << " ICs: deposing data... ";
     auto output = U.getAccessor(fields);
     auto cells = geometry();
     const int Nquantities = fields.size();
