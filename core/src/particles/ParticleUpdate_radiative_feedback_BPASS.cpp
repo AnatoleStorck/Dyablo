@@ -2,7 +2,8 @@
 #include "utils/units/Units.h"
 #include "utils/misc/Dyablo_assert.h"
 #include "ForeachParticle.h"
-#include "radiative_feedback_groups.h"
+#include "utils/config/rad_groups.h"
+#include "utils/io/HDF5ViewReader.h"
 #include "user_data/FieldAccessor.h"
 #include "user_data/ParticleAccessor.h"
 
@@ -12,9 +13,9 @@ namespace dyablo {
 
 namespace {
 
-// Physical constants used to convert spectra to photon rates.
+// Physical constants used to convert spectra to photon rates
 // TODO: switch to using the units system at some point
-constexpr real_t HC_EV_A   = 12398.419;        // h*c [eV * Å]
+constexpr double HC_EV_A = 12398.419;          // h*c [eV * Å]
 constexpr real_t HC_ERG_A  = 1.9864458e-8;     // h*c [erg * Å]
 
 // Energy range covered by the reduced BPASS spectra produced by
@@ -22,121 +23,6 @@ constexpr real_t HC_ERG_A  = 1.9864458e-8;     // h*c [erg * Å]
 // this range for now, could be relaxed later.
 constexpr real_t BPASS_E_MIN_EV = 5.6;
 constexpr real_t BPASS_E_MAX_EV = 500.0;
-
-// Read the reduced BPASS spectra
-// (2D float64, C-order .npy file)
-// Returns the flattened data (row-major) and writes the shape via out params.
-std::vector<double> read_npy_2d_f8(
-  const std::string& path, size_t& n0_out, size_t& n1_out)
-{
-  std::ifstream f(path, std::ios::binary);
-  DYABLO_ASSERT_HOST_RELEASE(f.is_open(), "BPASS: cannot open " << path);
-
-  char magic[6];
-  f.read(magic, 6);
-  DYABLO_ASSERT_HOST_RELEASE(
-    std::memcmp(magic, "\x93NUMPY", 6) == 0,
-    "BPASS: not a .npy file: " << path);
-
-  uint8_t v_major = 0, v_minor = 0;
-  f.read(reinterpret_cast<char*>(&v_major), 1);
-  f.read(reinterpret_cast<char*>(&v_minor), 1);
-
-  uint32_t header_len = 0;
-  if (v_major == 1) {
-    uint16_t hl = 0;
-    f.read(reinterpret_cast<char*>(&hl), 2);
-    header_len = hl;
-  } else {
-    f.read(reinterpret_cast<char*>(&header_len), 4);
-  }
-  std::string header(header_len, '\0');
-  f.read(header.data(), header_len);
-
-  DYABLO_ASSERT_HOST_RELEASE(
-    header.find("'descr': '<f8'") != std::string::npos,
-    "BPASS: expected float64 little-endian dtype in " << path);
-  DYABLO_ASSERT_HOST_RELEASE(
-    header.find("'fortran_order': False") != std::string::npos,
-    "BPASS: expected fortran_order=False in " << path);
-
-  // Extract 'shape': (a, b)
-  auto sp = header.find("'shape':");
-  DYABLO_ASSERT_HOST_RELEASE(sp != std::string::npos,
-    "BPASS: missing shape in " << path);
-  auto open_p  = header.find('(', sp);
-  auto close_p = header.find(')', open_p);
-  std::string shape_str = header.substr(open_p + 1, close_p - open_p - 1);
-
-  std::vector<size_t> shape;
-  std::stringstream ss(shape_str);
-  std::string tok;
-  while (std::getline(ss, tok, ',')) {
-    auto a = tok.find_first_not_of(" \t");
-    auto b = tok.find_last_not_of(" \t");
-    if (a == std::string::npos) continue;
-    tok = tok.substr(a, b - a + 1);
-    if (tok.empty()) continue;
-    shape.push_back(std::stoull(tok));
-  }
-  DYABLO_ASSERT_HOST_RELEASE(shape.size() == 2,
-    "BPASS: expected 2D array in " << path);
-
-  n0_out = shape[0];
-  n1_out = shape[1];
-  std::vector<double> data(n0_out * n1_out);
-  f.read(reinterpret_cast<char*>(data.data()),
-         static_cast<std::streamsize>(data.size() * sizeof(double)));
-  DYABLO_ASSERT_HOST_RELEASE(static_cast<bool>(f),
-    "BPASS: truncated data in " << path);
-  return data;
-}
-
-// Trapz integral of (spectrum * λ / hc) over [lo_A, hi_A].
-// Should return photons/s for the input spectrum (per solar mass).
-double integrate_photon_rate(
-  const double* spec, const double* wvls, size_t n_wvls,
-  double lo_A, double hi_A)
-{
-  if (hi_A <= wvls[0] || lo_A >= wvls[n_wvls - 1]) return 0.0;
-  if (lo_A < wvls[0])          lo_A = wvls[0];
-  if (hi_A > wvls[n_wvls - 1]) hi_A = wvls[n_wvls - 1];
-
-  auto pdens = [&](size_t i) { return spec[i] * wvls[i] / HC_ERG_A; };
-
-  size_t i_lo = 0;
-  while (i_lo < n_wvls && wvls[i_lo] < lo_A) ++i_lo;
-  size_t i_hi = n_wvls - 1;
-  while (i_hi > 0 && wvls[i_hi] > hi_A) --i_hi;
-
-  if (i_lo > i_hi) {
-    double dw = wvls[i_lo] - wvls[i_hi];
-    double f_lo = (lo_A - wvls[i_hi]) / dw;
-    double f_hi = (hi_A - wvls[i_hi]) / dw;
-    double p_lo = (1.0 - f_lo) * pdens(i_hi) + f_lo * pdens(i_lo);
-    double p_hi = (1.0 - f_hi) * pdens(i_hi) + f_hi * pdens(i_lo);
-    return 0.5 * (p_lo + p_hi) * (hi_A - lo_A);
-  }
-
-  double sum = 0.0;
-
-  if (i_lo > 0 && wvls[i_lo] > lo_A) {
-    double f = (lo_A - wvls[i_lo - 1]) / (wvls[i_lo] - wvls[i_lo - 1]);
-    double p_lo = (1.0 - f) * pdens(i_lo - 1) + f * pdens(i_lo);
-    sum += 0.5 * (p_lo + pdens(i_lo)) * (wvls[i_lo] - lo_A);
-  }
-
-  for (size_t i = i_lo; i < i_hi; ++i)
-    sum += 0.5 * (pdens(i) + pdens(i + 1)) * (wvls[i + 1] - wvls[i]);
-
-  if (i_hi < n_wvls - 1 && wvls[i_hi] < hi_A) {
-    double f = (hi_A - wvls[i_hi]) / (wvls[i_hi + 1] - wvls[i_hi]);
-    double p_hi = (1.0 - f) * pdens(i_hi) + f * pdens(i_hi + 1);
-    sum += 0.5 * (pdens(i_hi) + p_hi) * (hi_A - wvls[i_hi]);
-  }
-
-  return sum;
-}
 
 } // anonymous namespace
 
@@ -216,14 +102,6 @@ public:
           << " energy_range lower bound must be strictly less than its upper bound");
     }
 
-    // Convert each (E_lo, E_hi) bin in eV to (λ_lo, λ_hi) in Å
-    // (high E ↔ short λ, so the upper energy gives the lower wavelength).
-    std::vector<double> bin_lo_A(n_groups), bin_hi_A(n_groups);
-    for (int g = 0; g < n_groups; ++g) {
-      bin_lo_A[g] = HC_EV_A / bin_hi_eV[g];
-      bin_hi_A[g] = HC_EV_A / bin_lo_eV[g];
-    }
-
     // BPASS metallicity tags (must match the naming scheme used by BPASS_reduction.py).
     static const char* METAL_NAMES[N_METALS] = {
       "zem5", "zem4", "z001", "z002", "z003", "z004",
@@ -231,36 +109,32 @@ public:
     };
 
     // Reduced wavelength grid: [24, 2214] Å (integer values)
-    std::vector<double> wvls(N_WVLS);
     const int wvl_lo = static_cast<int>(HC_EV_A / BPASS_E_MAX_EV); // 24
-    for (int i = 0; i < N_WVLS; ++i) wvls[i] = static_cast<double>(wvl_lo + i);
+    const int wvl_hi = wvl_lo + N_WVLS - 1;                        // 2214
 
     // Load each metallicity's spectrum and integrate into the user's bins
+    // The file holds one (wavelength, age) dataset per metallicity tag
+    const std::string fname = bpass_data_path + "/reduced_spectra-bin-imf_300.C3K.a+00.5.6to500eV.h5";
+    HDF5ViewReader reader(fname);
     auto h_rates = Kokkos::create_mirror_view(photon_rates);
     std::vector<double> spec(N_WVLS);
     for (int im = 0; im < N_METALS; ++im) {
-      const std::string fname = bpass_data_path
-        + "/reduced_spectra-bin-imf_chab300."
-        + METAL_NAMES[im]
-        + ".5.6to500eV.dat.npy";
-      size_t n_wvls = 0, n_ages = 0;
-      auto data = read_npy_2d_f8(fname, n_wvls, n_ages);
+      auto data = reader.read_dataset<Kokkos::View<double**, Kokkos::LayoutRight, Kokkos::HostSpace>>(METAL_NAMES[im]);
       DYABLO_ASSERT_HOST_RELEASE(
-        n_wvls == static_cast<size_t>(N_WVLS) &&
-        n_ages == static_cast<size_t>(N_AGES),
+        data.extent(0) == static_cast<size_t>(N_WVLS) &&
+        data.extent(1) == static_cast<size_t>(N_AGES),
         "ParticleUpdate_radiative_feedback_BPASS: unexpected shape ("
-          << n_wvls << "," << n_ages << ") in " << fname
+          << data.extent(0) << "," << data.extent(1) << ") for " << METAL_NAMES[im] << " in " << fname
           << ", expected (" << N_WVLS << "," << N_AGES << ")");
 
-      // data is row-major: data[i_wvl * N_AGES + i_age]
       for (int ia = 0; ia < N_AGES; ++ia) {
+        // L_λ [erg/s/Å] -> photon spectrum L_λ λ / hc [photons/s/Å] (per solar mass)
         for (int i = 0; i < N_WVLS; ++i)
-          spec[i] = data[i * N_AGES + ia];
-        for (int g = 0; g < n_groups; ++g) {
-          h_rates(im, ia, g) = integrate_photon_rate(
-            spec.data(), wvls.data(), N_WVLS,
-            bin_lo_A[g], bin_hi_A[g]);
-        }
+          spec[i] = data(i, ia) * (wvl_lo + i) / HC_ERG_A;
+        std::vector<double> rates = integrate_spectrum_over_rad_groups(
+          spec, wvl_lo, wvl_hi, true, bin_lo_eV, bin_hi_eV);
+        for (int g = 0; g < n_groups; ++g)
+          h_rates(im, ia, g) = rates[g];
       }
     }
     Kokkos::deep_copy(photon_rates, h_rates);
@@ -395,7 +269,7 @@ private:
   std::string bpass_data_path;
   bool cosmology;
 
-  Kokkos::View<real_t***> photon_rates;  // [N_METALS][N_AGES][n_groups]
+  Kokkos::View<real_t[N_METALS][N_AGES]*> photon_rates;  // [N_METALS][N_AGES][n_groups]
 };
 
 } // namespace dyablo
