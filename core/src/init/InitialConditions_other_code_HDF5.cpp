@@ -121,19 +121,10 @@ public:
 
 /** Initial-condition plugin `other_code_HDF5`, configured in [other_code_HDF5]:
  * - filename: HDF5 file containing rank-1 datasets x, y, z, dx, and one dataset
- *   per field. `group` optionally selects a group containing these datasets.
- * - fields: output field names and corresponding HDF5 dataset names
- * - nentries (optional): expected N
- * - chunk_size (default 10000): entries read and broadcast at once
- * - deposition, snap_to_amr_lattice: see InitialConditions_other_code
+ *   per field.
  *
- * Positions are cell/particle centers in mesh length units. dx is the cubic
- * cell width (deposition=amr) or the SPH compact support radius (sph).
- * Quantities are EXTENSIVE: for fields=rho,rho_vx,rho_vy,rho_vz,e_tot, supply
- * mass, the three momentum components and total (thermal + kinetic) energy.
- *
- * List other_code_HDF5 FIRST in run/initial_conditions: it adapts the mesh and
- * reallocates fields without remapping data set by earlier initial conditions.
+ * Positions are cell/particle centers in [0, 1]. dx is the cubic
+ * cell width (deposition=amr) or the SPH compact support radius (sph) also in [0, 1].
  */
 using InitialConditions_other_code_HDF5 = InitialConditions_other_code<other_code::HDF5Source>;
 } // namespace dyablo

@@ -69,6 +69,18 @@ struct Deposition
     real_t norm = ndim == 3 ? 8 / real_t(Kokkos::numbers::pi) : 40 / (7 * real_t(Kokkos::numbers::pi));
     return norm * volume * sum / (ndim == 3 ? N * N * N : N * N);
   }
+
+  KOKKOS_INLINE_FUNCTION
+  real_t cell_average_weight(pos_t d, pos_t cell, real_t size, int ndim) const
+  {
+    real_t source_volume = 1;
+    real_t destination_volume = 1;
+    for (int idim = 0; idim < ndim; ++idim) {
+      source_volume *= size;
+      destination_volume *= cell[idim];
+    }
+    return fraction(d, cell, size, ndim) * source_volume / destination_volume;
+  }
 };
 } // namespace other_code
 
@@ -76,9 +88,9 @@ struct Deposition
  *
  * Source must provide Source(ConfigMap&), Source::config_section, get_Nchunk()
  * and a replayable read_chunk(i) returning a new other_code::Chunk_h of at most
- * INT_MAX / (4 + Nfields) rows. Quantities are EXTENSIVE cell integrals (mass,
- * momentum, energy, ...) in destination units; output fields are their
- * densities per cell volume. Convert RAMSES densities to cell integrals first.
+ * INT_MAX / (4 + Nfields) rows. In AMR mode, quantities are cell-averaged
+ * primitive values (density, momentum density, energy density, ...) in
+ * destination units; each source value is assumed uniform over its source cell.
  *
  * Pass 1 refines every cell overlapping a source until it is no coarser than
  * the source resolution; pass 2 deposits each source on the owned leaf cells
@@ -232,18 +244,19 @@ public:
     // Pass 2: add imported quantities to the remapped fields on the final mesh.
     auto output = U.getAccessor(fields);
     auto cells = geometry();
-    auto physical = foreach_cell.getCellMetaData();
     const int Nquantities = fields.size();
     foreach_source_cell(cells,
     KOKKOS_LAMBDA(const other_code::Chunk_d& chunk, int i, const ForeachCell::CellIndex& cell) {
       auto center = cells.getCellCenter(cell);
-      auto physical_size = physical.getCellSize(cell);
       other_code::pos_t delta{};
       for (int a = 0; a < ndim; ++a) {
         delta[a] = center[a] - chunk(i, a);
       }
 
-      real_t weight = deposition.fraction(delta, cells.getCellSize(cell), chunk(i, 3), ndim);
+      auto cell_size = cells.getCellSize(cell);
+      real_t weight = deposition.sph
+          ? deposition.fraction(delta, cell_size, chunk(i, 3), ndim)
+          : deposition.cell_average_weight(delta, cell_size, chunk(i, 3), ndim);
       for (int q = 0; q < Nquantities; ++q) {
         Kokkos::atomic_add(&output.at_ivar(cell, q), weight * chunk(i, 4 + q));
       }
