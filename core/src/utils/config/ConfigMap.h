@@ -758,3 +758,39 @@ public:
     return ConfigMap( *this );
   }
 };
+
+namespace dyablo {
+
+  /***
+  * Helper function to parse plugin id with optional uid (format : "id:uid")
+  * and return corresponding {plugin_id, uid} pair
+  */
+  inline std::pair<std::string, std::string> getPluginIdAndUid( const std::string& raw_id ) {
+    size_t pos = raw_id.find(':');
+    if( pos == std::string::npos ) {
+      return {raw_id, ""};
+    } else {
+      std::string id = raw_id.substr(0,pos);
+      std::string uid = raw_id.substr(pos+1);
+      return {id, uid};
+    }
+  }
+
+  /***
+  * Helper function to parse plugin id with optional uid (format : "id:uid")
+  * and return corresponding {plugin_id, ConfigMap} pair.
+  * 
+  * The ConfigMap is overriden so that accessing [section].var
+  * will first look for [section:uid].var before looking for [section].var 
+  * in original configMap.
+  */
+  inline std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
+    const auto [id, uid] = getPluginIdAndUid( raw_id );
+    if( uid.empty() ) {
+      return {id, configMap.clone()};
+    } else {
+      return {id, configMap.with_uid( uid )};
+    }
+  }
+
+} // namespace dyablo

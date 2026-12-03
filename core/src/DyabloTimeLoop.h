@@ -67,39 +67,6 @@ public:
   }
 };
 
-/***
- * Helper function to parse plugin id with optional uid (format : "id:uid")
- * and return corresponding {plugin_id, uid} pair
- */
-std::pair<std::string, std::string> getPluginIdAndUid( const std::string& raw_id ) {
-  size_t pos = raw_id.find(':');
-  if( pos == std::string::npos ) {
-    return {raw_id, ""};
-  } else {
-    std::string id = raw_id.substr(0,pos);
-    std::string uid = raw_id.substr(pos+1);
-    return {id, uid};
-  }
-}
-
-/***
- * Helper function to parse plugin id with optional uid (format : "id:uid")
- * and return corresponding {plugin_id, ConfigMap} pair.
- * 
- * The ConfigMap is overriden so that accessing [section].var
- * will first look for [section:uid].var before looking for [section].var 
- * in original configMap.
- */
-std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
-  const auto [id, uid] = getPluginIdAndUid( raw_id );
-  if( uid.empty() ) {
-    return {id, configMap.clone()};
-  } else {
-    return {id, configMap.with_uid( uid )};
-  }
-}
-
-
 
 /***
  * Contains information to determine is specific operations must be executed or not at each timestep
@@ -517,9 +484,10 @@ public:
 
     std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
     if (!(refine_condition_ids.size() == 1 && refine_condition_ids[0] == "none")) {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap("RefineCondition_multiple", configMap);
       // Instanciates and merges every condition listed in amr/markers_kernel
-      this->refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple",
-        configMap,
+      this->refine_condition = RefineConditionFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
