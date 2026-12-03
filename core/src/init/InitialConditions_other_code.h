@@ -1,6 +1,7 @@
 #pragma once
 
 #include "InitialConditions_base.h"
+#include "amr/MapUserData.h"
 #include "foreach_cell/ForeachCell_region.h"
 #include "user_data/FieldAccessor.h"
 #include "mpi/GhostCommunicator.h"
@@ -90,23 +91,27 @@ struct Deposition
  * - snap_to_amr_lattice (default true for amr, must be false for sph): snap
  *   rows to the exact AMR lattice of a cubic domain, see snap_chunk()
  *
- * List this initial condition FIRST in run/initial_conditions: init() adapts
- * and load-balances the mesh, then reallocates fields, without remapping
- * existing data. Fields set by earlier initial conditions are lost, and their
- * particles are not redistributed. A warning is printed if such data exists.
+ * Existing fields are remapped across mesh adaptation using the configured
+ * amr/remap strategy; imported quantities are then added to those fields.
+ * Existing particles are redistributed after adaptation and load balancing.
  */
 template <class Source>
 class InitialConditions_other_code : public InitialConditions
 {
   ForeachCell& foreach_cell;
   Source source;
+  std::unique_ptr<MapUserData> mapUserData;
   std::vector<UserData::FieldAccessor_FieldInfo> fields;
   other_code::Deposition deposition;
   bool snap_to_amr_lattice;
 
 public:
-  InitialConditions_other_code(ConfigMap& configMap, ForeachCell& foreach_cell, Timers&)
-    : foreach_cell(foreach_cell), source(configMap)
+  InitialConditions_other_code(ConfigMap& configMap, ForeachCell& foreach_cell, Timers& timers)
+    : foreach_cell(foreach_cell),
+      source(configMap),
+      mapUserData(MapUserDataFactory::make_instance(
+          configMap.getValue<std::string>("amr", "remap", "MapUserData_mean"),
+          configMap, foreach_cell, timers))
   {
     const std::string section = Source::config_section;
     auto names = configMap.getValue<std::vector<std::string>>(section, "fields");
@@ -138,14 +143,6 @@ public:
     const int ndim = foreach_cell.getDim();
     const auto deposition = this->deposition;
 
-    if (mesh.getMpiComm().MPI_Comm_rank() == 0 &&
-        (!U.getEnabledFields().empty() || !U.getEnabledParticleArrays().empty())) {
-      std::cout << "WARNING : external initial conditions adapt the mesh and reallocate fields "
-                   "without remapping data from earlier initial conditions (field values are "
-                   "lost, particles are not redistributed). List this initial condition first "
-                   "in run/initial_conditions" << std::endl;
-    }
-
     // Create the fields before the mesh changes, as InitialConditions_analytical
     // does: new_fields() requires existing fields to match the current mesh.
     std::set<std::string> new_names;
@@ -155,9 +152,36 @@ public:
       }
     }
     U.new_fields(new_names);
+    const bool remap_fields = U.nbFields<real_t>() > 0;
+    auto exchange_ghosts = [&]() {
+      if (!remap_fields) return;
+      const auto shape = U.getShape();
+      const int ghost_count =
+          std::min({shape.bx, shape.by, shape.bz, uint32_t(4)});
+      GhostCommunicator ghost_comm(mesh, shape, ghost_count);
+
+      std::vector<UserData::FieldAccessor::FieldInfo> real_fields;
+      for (const auto& name : U.getEnabledFields<real_t>()) {
+        real_fields.push_back({name, static_cast<int>(real_fields.size())});
+      }
+      ghost_comm.exchange_ghosts(U.getAccessor<real_t>(real_fields));
+
+      if (!std::is_same_v<real_t, float> && U.nbFields<float>() > 0) {
+        std::vector<UserData::FieldAccessor::FieldInfo> float_fields;
+        for (const auto& name : U.getEnabledFields<float>()) {
+          float_fields.push_back({name, static_cast<int>(float_fields.size())});
+        }
+        ghost_comm.exchange_ghosts(U.getAccessor<float>(float_fields));
+      }
+    };
+
+    auto rank = mesh.getMpiComm().MPI_Comm_rank();
 
     // Pass 1: refine. Markers are merged over all chunks before each adapt().
     for (int level = mesh.get_level_min(); level < mesh.get_level_max(); ++level) {
+      if (rank == 0) {
+        std::cout << " ICs: refining level " << level << std::endl;
+      }
       auto cells = geometry();
       Kokkos::View<int*> markers("external refinement", mesh.getNumOctants());
       foreach_source_cell(cells,
@@ -172,13 +196,17 @@ public:
         }
       });
       RefineCondition_utils::set_markers(mesh, markers);
+      if (remap_fields) {
+        exchange_ghosts();
+        mapUserData->save_old_mesh(U);
+      }
       mesh.adapt();
-      mesh.loadBalance();
+      if (remap_fields) mapUserData->remap(U);
+      mesh.loadBalance_userdata(0, U);
+      U.distributeAllParticles();
     }
 
-    // Pass 2: deposit on the final mesh. backup_and_realloc() resizes all
-    // fields (without remapping) and zero-initializes them.
-    U.backup_and_realloc();
+    // Pass 2: add imported quantities to the remapped fields on the final mesh.
     auto output = U.getAccessor(fields);
     auto cells = geometry();
     auto physical = foreach_cell.getCellMetaData();
@@ -202,8 +230,7 @@ public:
       }
     });
 
-    int ghost_count = std::min({U.getShape().bx, U.getShape().by, uint32_t(4)});
-    GhostCommunicator(mesh, U.getShape(), ghost_count).exchange_ghosts(output);
+    exchange_ghosts();
   }
 
   /** Calls function(chunk, i, cell) on device for every owned leaf cell

@@ -895,9 +895,11 @@ public:
         }
         timers.get("MPI ghosts").stop();
 
-        timers.get("AMR: Mark cells").start();
-        refine_condition->mark_cells( U, m_scalar_data );
-        timers.get("AMR: Mark cells").stop();
+        if (refine_condition) {
+          timers.get("AMR: Mark cells").start();
+          refine_condition->mark_cells( U, m_scalar_data );
+          timers.get("AMR: Mark cells").stop();
+        }
 
         // Backup old mesh
         mapUserData->save_old_mesh(U);
