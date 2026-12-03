@@ -175,26 +175,49 @@ public:
       }
     };
 
-    auto rank = mesh.getMpiComm().MPI_Comm_rank();
+    MpiComm comm = mesh.getMpiComm();
+    auto rank = comm.MPI_Comm_rank();
 
     // Pass 1: refine. Markers are merged over all chunks before each adapt().
     for (int level = mesh.get_level_min(); level < mesh.get_level_max(); ++level) {
-      if (rank == 0) {
-        std::cout << " ICs: refining level " << level << std::endl;
-      }
+      if (rank == 0)
+        std::cout << " ICs: refining level " << level << "... ";
+
       auto cells = geometry();
       Kokkos::View<int*> markers("external refinement", mesh.getNumOctants());
+
       foreach_source_cell(cells,
       KOKKOS_LAMBDA(const other_code::Chunk_d& chunk, int i, const ForeachCell::CellIndex& cell) {
+        // We can skip the oct if it's already been marked
+        if (markers(cell.getOct()) > 0) return;
+  
         auto cell_size = cells.getCellSize(cell);
         bool refine = false;
-        for (int a = 0; a < ndim; ++a) {
-          refine |= cell_size[a] > deposition.resolution(chunk(i, 3));
+        for (int idim = 0; idim < ndim; ++idim) {
+          refine |= cell_size[idim] > deposition.resolution(chunk(i, 3));
         }
         if (refine) {
           Kokkos::atomic_store(&markers(cell.getOct()), 1);
         }
       });
+
+      {
+        uint refined_count_loc = 0;
+        Kokkos::parallel_reduce("count refined cells", mesh.getNumOctants(), KOKKOS_LAMBDA(const int i, uint& sum) {
+          sum += markers(i);
+        }, refined_count_loc);
+
+        uint refined_count_all;
+
+        comm.MPI_Allreduce(&refined_count_loc, &refined_count_all, 1, MpiComm::MPI_Op_t::SUM);
+
+        if (rank == 0)
+          std::cout << refined_count_all << " blocks need to be refined" << std::endl;
+
+        // We haven't refined anything, so we can just break here.
+        if (refined_count_all == 0) break;
+      }
+
       RefineCondition_utils::set_markers(mesh, markers);
       if (remap_fields) {
         exchange_ghosts();
@@ -216,10 +239,8 @@ public:
       auto center = cells.getCellCenter(cell);
       auto physical_size = physical.getCellSize(cell);
       other_code::pos_t delta{};
-      real_t volume = 1;
       for (int a = 0; a < ndim; ++a) {
         delta[a] = center[a] - chunk(i, a);
-        volume *= physical_size[a];
       }
 
       real_t weight = deposition.fraction(delta, cells.getCellSize(cell), chunk(i, 3), ndim);
@@ -315,15 +336,21 @@ private:
       real_t width = chunk(i, 3) / length;
       real_t snapped = std::exp2(std::nearbyint(std::log2(width)));
       bool aligned = FABS(width - snapped) <= tolerance * snapped;
-      for (int a = 0; a < foreach_cell.getDim(); ++a) {
-        real_t position = (chunk(i, a) - lower[a]) / length;
+      for (int idim = 0; idim < foreach_cell.getDim(); ++idim) {
+        real_t position = (chunk(i, idim) - lower[idim]) / length;
         real_t center = (std::nearbyint(position / snapped - .5) + .5) * snapped;
-        aligned &= FABS(position - center) <= tolerance * FMAX(real_t(1), FABS(position));
-        chunk(i, a) = center;
+        bool aligned2 = FABS(position - center) <= tolerance * FMAX(real_t(1), FABS(position));
+        aligned &= aligned2;
+
+        DYABLO_ASSERT_HOST_RELEASE(aligned2, "Input row " << i << ", dim " << idim << " is not a cell of the AMR lattice: "
+                                  "set snap_to_amr_lattice=false for unaligned input"
+                                  ", position=" << position <<
+                                   ", center=" << center                                  );
+
+
+        chunk(i, idim) = center;
       }
       chunk(i, 3) = snapped;
-      DYABLO_ASSERT_HOST_RELEASE(aligned, "Input row " << i << " is not a cell of the AMR lattice: "
-                                 "set snap_to_amr_lattice=false for unaligned input");
     }
   }
 };
