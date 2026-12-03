@@ -67,7 +67,10 @@ for amr_fname, part_fname in zip(amr_series, part_series):
 
         # Star ids are unique
         ids = part_snap["id"][:]
-        assert len(np.unique(ids)) == len(ids), "Star ids should be unique"
+        ids_sorted = np.sort(ids)
+        ids_unique = np.unique(ids)
+
+        np.testing.assert_allclose(ids_sorted, ids_unique)
 
     m_gas.append(mg)
     m_gas_all.append(vol_g * np.asarray(snap.getDensity(cells)))
