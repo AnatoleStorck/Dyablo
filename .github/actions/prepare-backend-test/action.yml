@@ -1,0 +1,57 @@
+name: Prepare backend test environment
+description: Restore the build and install dependencies needed by backend tests
+inputs:
+  backend:
+    description: Backend being tested
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up simulated H100
+      if: ${{ inputs.backend == 'cuda' }}
+      uses: pantheongpu/setup-pantheonsim@v0.1.10
+      with:
+        gpu: nvidia/h100
+        count: 1
+        cuda-toolkit: "13.3"
+
+    - name: Check simulated GPU
+      if: ${{ inputs.backend == 'cuda' }}
+      shell: bash
+      run: |
+        nvidia-smi
+        gpu_names="$(nvidia-smi --query-gpu=name --format=csv,noheader)"
+        test "$(printf '%s\n' "$gpu_names" | wc -l)" -eq 1
+        grep -q H100 <<< "$gpu_names"
+
+    - name: Download build artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.backend }}-build
+
+    - name: Restore build tree
+      shell: bash
+      run: tar -xf "${{ inputs.backend }}-build.tar"
+
+    - name: Install test dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes \
+          libhwloc-dev libxml2-dev libopenmpi-dev libhdf5-openmpi-dev \
+          libboost-test-dev libfftw3-dev \
+          python3-setuptools python3-pybind11 python3-h5py python3-unyt \
+          python3-paraview xvfb
+
+    - name: Install and build pyablo
+      shell: bash
+      run: |
+        git clone https://github.com/cphyc/pyablo.git
+        cd pyablo
+        git submodule init
+        git submodule update
+        mkdir build
+        cd build
+        cmake .. -DMAKE_BUILD_TYPE=Release
+        make -j
+        echo "PYTHONPATH=${PYTHONPATH}:$(pwd)" >> "$GITHUB_ENV"
