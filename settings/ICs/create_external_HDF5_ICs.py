@@ -20,7 +20,7 @@ for ilvl in range(1, 8):
         z.ravel(),
     )))
     all_dx.append(np.full(n_cells, dx))
-    data.append(np.broadcast_to(ilvl*dx**3, (n_cells, Ncolumns)).copy())
+    data.append(np.broadcast_to(ilvl, (n_cells, Ncolumns)).copy())
 
 all_pos = np.concatenate(all_pos).astype(np.float64, copy=False)
 all_dx = np.concatenate(all_dx).astype(np.float64, copy=False)

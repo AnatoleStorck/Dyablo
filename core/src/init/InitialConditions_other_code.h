@@ -221,10 +221,8 @@ public:
         delta[a] = center[a] - chunk(i, a);
         volume *= physical_size[a];
       }
-      // Quantities are integrals, fields are densities. Several sources can
-      // overlap a cell, so additions are atomic. at_ivar(q) follows the order
-      // of `fields`, which is also the quantity column order.
-      real_t weight = deposition.fraction(delta, cells.getCellSize(cell), chunk(i, 3), ndim) / volume;
+
+      real_t weight = deposition.fraction(delta, cells.getCellSize(cell), chunk(i, 3), ndim);
       for (int q = 0; q < Nquantities; ++q) {
         Kokkos::atomic_add(&output.at_ivar(cell, q), weight * chunk(i, 4 + q));
       }
