@@ -55,7 +55,7 @@ struct Deposition
     if (!sph) return volume / (1 << ndim); // the source cube has volume 2^ndim
 
     // Midpoint quadrature of the normalized radial spline over the clipped box.
-    constexpr int N = 8;
+    constexpr int N = 2;
     real_t sum = 0;
     for (int k = 0; k < (ndim == 3 ? N : 1); ++k)
     for (int j = 0; j < N; ++j)
