@@ -13,7 +13,6 @@ class HDF5Source
   std::string group;
   std::vector<std::string> datasets{"x", "y", "z", "dx"};
   std::size_t chunk_size;
-  int64_t expected_nentries;
   std::size_t Nentries = 0;
   hid_t hdf5_file = -1;
   std::vector<hid_t> dataset_ids;
@@ -30,14 +29,10 @@ public:
   explicit HDF5Source(ConfigMap& configMap)
     : filename(configMap.getValue<std::string>(config_section, "filename")),
       group(configMap.getValue<std::string>(config_section, "group", "")),
-      chunk_size(configMap.getValue<int>(config_section, "chunk_size", 10000)),
-      expected_nentries(configMap.getValue<int64_t>(config_section, "nentries", -1))
+      chunk_size(configMap.getValue<std::size_t>(config_section, "chunk_size", 0))
   {
     const auto fields = configMap.getValue<std::vector<std::string>>(config_section, "fields");
     datasets.insert(datasets.end(), fields.begin(), fields.end());
-    DYABLO_ASSERT_HOST_RELEASE(
-        chunk_size > 0 && chunk_size <= std::size_t(std::numeric_limits<int>::max()) / datasets.size(),
-        "Invalid HDF5 chunk_size");
   }
 
   ~HDF5Source()
@@ -68,6 +63,7 @@ public:
                                    "Invalid size for HDF5 dataset " << path);
         if (dataset_ids.empty()) {
           Nentries = dims[0];
+          if (chunk_size == 0) chunk_size = Nentries;
         } else {
           DYABLO_ASSERT_HOST_RELEASE(dims[0] == Nentries,
                                      "HDF5 dataset " << path << " has " << dims[0]
@@ -75,11 +71,8 @@ public:
         }
         dataset_ids.push_back(dataset);
       }
-      DYABLO_ASSERT_HOST_RELEASE(expected_nentries < 0 ||
-                                     Nentries == std::size_t(expected_nentries),
-                                 "HDF5 datasets have " << Nentries
-                                 << " entries; expected " << expected_nentries);
     }
+
     return Nentries / chunk_size + (Nentries % chunk_size != 0);
   }
 
