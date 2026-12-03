@@ -222,6 +222,28 @@ private:
                                       p.coarse_grid_size );
   }
 public:
+  /// Initialize e_int = e_tot - e_kin for the dual-energy formulation.
+  void init_e_int_field( ConfigMap& configMap )
+  {
+    const int ndim_e_int = configMap.getValue<int>("mesh", "ndim", 3);
+    enum VarIndex_eint { Irho, Ie_tot, Ie_int, Irho_vx, Irho_vy, Irho_vz };
+    std::vector<UserData::FieldAccessor::FieldInfo> finfo = {
+      {"rho", Irho}, {"e_tot", Ie_tot}, {"e_int", Ie_int},
+      {"rho_vx", Irho_vx}, {"rho_vy", Irho_vy} };
+    if( ndim_e_int == 3 ) finfo.push_back({"rho_vz", Irho_vz});
+    UserData::FieldAccessor Ueint = U.getAccessor(finfo);
+    m_foreach_cell.foreach_cell( "init_e_int", U.getShape(),
+      KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
+    {
+      const real_t rho  = Ueint.at(iCell, Irho);
+      const real_t rhou = Ueint.at(iCell, Irho_vx);
+      const real_t rhov = Ueint.at(iCell, Irho_vy);
+      const real_t rhow = (ndim_e_int == 3 ? Ueint.at(iCell, Irho_vz) : 0.0);
+      const real_t ekin = (rho != 0 ? 0.5*(rhou*rhou + rhov*rhov + rhow*rhow)/rho : 0.0);
+      Ueint.at(iCell, Ie_int) = Ueint.at(iCell, Ie_tot) - ekin;
+    });
+  }
+
   /**
    * Create ans initialize a simulation
    **/
@@ -359,6 +381,22 @@ public:
       this->m_foreach_cell,
       timers
     );
+
+    // Dual-energy formulation : the Hydro states carry the internal energy e_int.
+    // Create it if it does not exist, and initialize it to E_tot - E_kin unless it comes from a restart.
+    if( this->godunov_updater && !this->has_mhd )
+    {
+      const bool has_restart_ic =
+        initial_conditions_ids.end() != std::find(initial_conditions_ids.begin(), initial_conditions_ids.end(), "restart") ||
+        initial_conditions_ids.end() != std::find(initial_conditions_ids.begin(), initial_conditions_ids.end(), "tiled_restart");
+
+      const bool need_create = !U.has_field("e_int");
+      if( need_create )
+        U.new_fields({"e_int"});
+
+      if( !has_restart_ic || need_create )
+        init_e_int_field( configMap );
+    }
 
     std::string particle_position_updater_id = configMap.getValue<std::string>("particles", "update_position", "none");
     this->particle_position_updater = ParticleUpdateFactory::make_instance( particle_position_updater_id,
@@ -724,6 +762,8 @@ public:
     {
       fields_to_exchange.push_back("rho");
       fields_to_exchange.push_back("e_tot");
+      if( !this->has_mhd )
+        fields_to_exchange.push_back("e_int"); // dual-energy internal energy (Hydro state)
       fields_to_exchange.push_back("rho_vx");
       fields_to_exchange.push_back("rho_vy");
       fields_to_exchange.push_back("rho_vz");
@@ -792,6 +832,8 @@ public:
     if( godunov_updater )
     {
       U.new_fields({"rho_next", "e_tot_next", "rho_vx_next", "rho_vy_next", "rho_vz_next"});
+      if( !this->has_mhd )
+        U.new_fields({"e_int_next"}); // dual-energy internal energy (Hydro state)
       // TODO automatic new fields according to kernel
       if( this->has_mhd ) {
         U.new_fields({"Bx_next", "By_next", "Bz_next"});
@@ -833,6 +875,8 @@ public:
 
       U.move_field( "rho", "rho_next" );
       U.move_field( "e_tot", "e_tot_next" );
+      if( !this->has_mhd )
+        U.move_field( "e_int", "e_int_next" ); // dual-energy internal energy (Hydro state)
       U.move_field( "rho_vx", "rho_vx_next" );
       U.move_field( "rho_vy", "rho_vy_next" );
       U.move_field( "rho_vz", "rho_vz_next" );

@@ -188,6 +188,17 @@ public:
     return impl.riemann_solver(qL, qR, dir);
   }
 
+  /**
+   * @brief Riemann solver also returning the contact velocity ustar
+   *
+   * Needed by the dual-energy scheme to evaluate the P div(u) source term.
+   */
+  KOKKOS_INLINE_FUNCTION
+  ConsState riemann_solver( PrimState qL, PrimState qR, ComponentIndex3D dir, real_t& ustar) const
+  {
+    return impl.riemann_solver(qL, qR, dir, ustar);
+  }
+
   
   KOKKOS_INLINE_FUNCTION
   PrimState compute_slope( PrimState qL, PrimState qC, PrimState qR, real_t dL, real_t dR) const
@@ -244,6 +255,16 @@ public:
   KOKKOS_INLINE_FUNCTION
   constexpr static bool has_postProcess()
   {return HyperbolicPolicy_impl::has_postProcess();}
+
+  /// Check if the states carry the dual-energy internal energy (e_int) and its fluxes
+  KOKKOS_INLINE_FUNCTION
+  constexpr static bool has_dual_energy()
+  {
+    if constexpr ( requires { HyperbolicPolicy_impl::has_dual_energy(); } )
+      return HyperbolicPolicy_impl::has_dual_energy();
+    else
+      return false;
+  }
 
   /**
    * @brief Add a post-processing step after the solver

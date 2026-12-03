@@ -26,8 +26,9 @@ using TmpViewHost = TmpView::host_mirror_type;
 
 namespace {
 
+// include e_int because its read by HydroState
 enum VarIndex_test{
-  ID,IE,IP=IE,IU,IV,IW,COUNT
+  ID,IE,IP=IE,IU,IV,IW,IEINT,COUNT
 };
 
 /**

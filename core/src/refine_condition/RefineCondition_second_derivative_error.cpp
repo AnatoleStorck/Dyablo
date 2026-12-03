@@ -150,7 +150,14 @@ public:
     uint32_t nbOcts = foreach_cell.get_amr_mesh().getNumOctants();
     Kokkos::View<int*> oct_marker_max("Oct_marker_max", nbOcts);
 
-    const UserData::FieldAccessor Uin = Uin_.getAccessor( ConsState::getFieldsInfo() );
+    // Quick fix: read e_tot in the place of e_int so that the Hydro state can still be loaded
+    // (Does not matter, only rho and P are used, just needed to not break)
+    auto fields_info = ConsState::getFieldsInfo();
+    if( !Uin_.has_field("e_int") )
+      for( auto& info : fields_info )
+        if( info.name == "e_int" )
+          info.name = "e_tot";
+    const UserData::FieldAccessor Uin = Uin_.getAccessor( fields_info );
 
     // Iterate over patches
     foreach_cell.foreach_patch( "RefineCondition_generic::mark_cells",
