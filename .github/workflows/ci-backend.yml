@@ -123,7 +123,6 @@ jobs:
         if: ${{ inputs.backend == 'cuda' }}
         env:
           CXX: ${{ github.workspace }}/external/kokkos/bin/nvcc_wrapper
-          KOKKOS_ARCH: HOPPER90
           NVCC_WRAPPER_DEFAULT_COMPILER: /usr/bin/g++
           CCACHE_COMPILERTYPE: nvcc
         run: |
@@ -131,7 +130,7 @@ jobs:
           # regular host C++ compiler locally. With CXX=nvcc_wrapper these
           # otherwise implicit includes produce different NVCC diagnostics.
           export DYABLO_CMAKE_ARGS="${DYABLO_CMAKE_ARGS};-DCMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES=${CUDA_INCLUDE_DIR}"
-          .gitlab-ci/build-cuda.sh
+          .gitlab-ci/build-cuda.sh HOPPER90
 
       - name: Verify compiler settings
         env:
