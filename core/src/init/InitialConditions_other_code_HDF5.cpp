@@ -116,8 +116,11 @@ public:
  * - filename: HDF5 file containing rank-1 datasets x, y, z, dx, and one dataset
  *   per field.
  *
- * Positions are cell/particle centers in [0, 1]. dx is the cubic
- * cell width (deposition=amr) or the SPH compact support radius (sph) also in [0, 1].
+ * Positions and dx use the same length units as the configured mesh bounds
+ * (typically code_length). With snap_to_amr_lattice enabled, they are mapped
+ * to the unit cube internally; the mesh domain need not have unit extent.
+ * dx is the cubic cell width (deposition=amr) or the SPH compact support
+ * radius (sph).
  */
 using InitialConditions_other_code_HDF5 = InitialConditions_other_code<other_code::HDF5Source>;
 } // namespace dyablo

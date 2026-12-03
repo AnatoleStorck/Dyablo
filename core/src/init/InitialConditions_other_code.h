@@ -335,10 +335,9 @@ private:
     return chunk;
   }
 
-  /// Map rows to the exact AMR lattice of the unit cube used by geometry().
-  /// After physical-unit conversion, rounded shared faces otherwise produce
-  /// artificial overlaps, refinement and contamination by neighbouring cells.
-  /// Quantities remain physical integrals, unchanged by this coordinate map.
+  /// Map mesh-coordinate rows to the exact AMR lattice of the unit cube used
+  /// by geometry(). Normalization avoids floating-point mismatches at shared
+  /// faces; source field values are unchanged by this coordinate map.
   void snap_chunk(other_code::Chunk_h chunk) const
   {
     auto physical = foreach_cell.getCellMetaData();
