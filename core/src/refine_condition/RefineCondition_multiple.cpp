@@ -33,8 +33,9 @@ public:
     {
       DYABLO_ASSERT_HOST_RELEASE( condition_id != "RefineCondition_multiple",
         "RefineCondition_multiple cannot list itself in amr/markers_kernel" );
+      auto [id_base, configMap_copy] = dyablo::getPluginIdAndConfigMap(condition_id, configMap);
       std::unique_ptr<RefineCondition> condition = RefineConditionFactory::make_instance( condition_id,
-        configMap,
+        configMap_copy,
         foreach_cell,
         timers
       );

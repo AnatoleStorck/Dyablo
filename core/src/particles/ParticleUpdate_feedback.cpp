@@ -6,7 +6,8 @@
 #include "mpi/GhostCommunicator.h"
 
 #include <Kokkos_Core.hpp>
-#include <Kokkos_Random.hpp>
+
+#include "utils/misc/CellRandom.h"
 
 namespace timedelay_SNII {
 
@@ -174,10 +175,14 @@ public:
     const int R    = feedback_radius;
     const int R_k  = (ndim == 3) ? R : 0;
 
-    // For MPI, we don't want to have the same seed. TODO: Generate a unique seed based on rank and/or clock time?
-
-    // Random seed based on current time and iteration count
-    Kokkos::Random_XorShift64_Pool<> random_pool(/*seed=*/12345 + scalar_data.get<int>("iter"));
+    // UID of the plugin to seed the RNG with iteration
+    const uint64_t plugin_uid = (
+      (
+        rand::hash("ParticleUpdate_star_feedback") ^
+        rand::hash(particle_array_name)
+      ) + 
+      uint64_t(scalar_data.get<int>("iter"))
+    );
 
     foreach_particle.foreach_particle( "particles_update_feedback", Ppos,
       KOKKOS_LAMBDA( const ForeachParticle::ParticleIndex& iPart )
@@ -211,9 +216,8 @@ public:
       num = int(num);
 
       // get random number between 0 and 1
-      auto generator = random_pool.get_state();
-      real_t rand_num = generator.frand();
-      random_pool.free_state(generator);
+      rand::CellRandom rand_gen(plugin_uid, iPart);
+      real_t rand_num = rand_gen.drand();
 
       if (rand_num < num_residual)
         num = num + 1;

@@ -9,13 +9,13 @@
 namespace dyablo { namespace rand {
 
 /** Convenience function to generate a hash from a string.
-  * This can e.g. be used to initialize one random number generator
+  * This can e.g. be used to initializeXYZL one random number generator
   * per plugin (given the plugin name)
 
   * This implements the Fowler–Noll–Vo hash function
   * (https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function)
 */
-uint64_t hash(const std::string_view s)
+inline uint64_t hash(const std::string_view s)
 {
     uint64_t h = uint64_t(0xcbf29ce484222325ULL);
     for (unsigned char c : s)
@@ -36,7 +36,7 @@ public:
              uint32_t level)
     : key(mix(seed))
   {
-    initialize(x, y, z, level);
+    initializeXYZL(x, y, z, level);
   }
 
   template<class CellIndex, class LightOctree>
@@ -46,10 +46,18 @@ public:
   {
     const auto oct = mesh.get_logical_coords(cell.iOct());
     // Widen before multiplying: block coordinates and dimensions are uint32_t.
-    initialize(uint64_t(oct[0]) * cell.bx() + cell.i(),
+    initializeXYZL(uint64_t(oct[0]) * cell.bx() + cell.i(),
                uint64_t(oct[1]) * cell.by() + cell.j(),
                uint64_t(oct[2]) * cell.bz() + cell.k(),
                mesh.getLevel(cell.iOct()));
+  }
+
+  template<class ParticleIndex>
+  KOKKOS_INLINE_FUNCTION
+  CellRandom(uint64_t seed, const ParticleIndex& iPart)
+  {
+    key = mix(seed);
+    key = mix(key ^ iPart);
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -110,7 +118,7 @@ public:
 
 private:
   KOKKOS_INLINE_FUNCTION
-  void initialize(uint64_t x, uint64_t y, uint64_t z, uint32_t level)
+  void initializeXYZL(uint64_t x, uint64_t y, uint64_t z, uint32_t level)
   {
     key = mix(key ^ x);
     key = mix(key ^ y);

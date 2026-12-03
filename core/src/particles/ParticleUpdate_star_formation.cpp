@@ -30,9 +30,7 @@ public:
     Z_over_Zsun           ( configMap.getValue<real_t>("constant_metallicity", "Z_over_Zsun", 1.0) ), // used if no metallicity field
     epsilon_star          ( configMap.getValue<real_t>("star_formation", "epsilon_star") ),
     passive_scalars_names ( configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names", {}) ),
-    seed                  ( 100 ),
-    rand_pool             ( seed*GlobalMpiSession::get_comm_world().MPI_Comm_rank()+1 ),
-    P_over_rho_threshold_physical(
+        P_over_rho_threshold_physical(
       configMap.getValue_in_code_unit<Units::Temperature>("star_formation", "temperature_threshold", "1e4 K") *
       Units::constant_to_code_units(Units::KBOLTZ() / Units::PROTON_MASS())
     ),
@@ -336,7 +334,7 @@ private:
   real_t epsilon_star;
   std::vector<std::string> passive_scalars_names;
   real_t vol_min;
-  int seed;
+
   real_t P_over_rho_threshold_physical;
   real_t rho_m;
   uint64_t random_stream;
