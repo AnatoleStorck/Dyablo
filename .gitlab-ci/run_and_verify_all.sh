@@ -75,6 +75,11 @@ run_and_verify test_star_feedback.ini "validate_star_feedback.py feedback_main.x
 run_and_verify stromgren.ini "validate_stromgren.py stromgren_main.xmf 5e-2 ../../../strom/stromgren.png" strom 
 run_and_verify stromgren_cosmo.ini "validate_stromgren.py stromgren_main.xmf 0.1 ../../../strom_cosmo/stromgren.png" strom_cosmo
 
+# Create fake ICs
+cd build/dyablo/bin
+python3 ../../../settings/ICs/create_external_HDF5_ICs.py
+run_and_verify test_external_HDF5_ICs.ini "validate_external_HDF5_ICs.py external_HDF5_ICs_main.xmf"
+
 echo "${err_count}/${run_count} runs failed"
 
 

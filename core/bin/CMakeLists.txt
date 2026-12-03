@@ -107,3 +107,6 @@ configure_file(../../settings/cooling/validate_cooling.py validate_cooling.py CO
 configure_file(test_star_feedback.ini test_star_feedback.ini COPYONLY)
 configure_file(validate_star_feedback.py validate_star_feedback.py COPYONLY)
 
+# Initial conditions from other code test
+configure_file(test_external_HDF5_ICs.ini test_external_HDF5_ICs.ini COPYONLY)
+configure_file(../../settings/ICs/validate_external_HDF5_ICs.py validate_external_HDF5_ICs.py COPYONLY)
