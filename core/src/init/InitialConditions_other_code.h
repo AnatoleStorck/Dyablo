@@ -243,7 +243,7 @@ public:
 
     // Pass 2: add imported quantities to the remapped fields on the final mesh.
     if (rank == 0)
-        std::cout << " ICs: deposing data... ";
+        std::cout << " ICs: deposing data... " << std::endl;
     auto output = U.getAccessor(fields);
     auto cells = geometry();
     const int Nquantities = fields.size();
@@ -256,9 +256,7 @@ public:
       }
 
       auto cell_size = cells.getCellSize(cell);
-      real_t weight = deposition.sph
-          ? deposition.fraction(delta, cell_size, chunk(i, 3), ndim)
-          : deposition.cell_average_weight(delta, cell_size, chunk(i, 3), ndim);
+      real_t weight = deposition.cell_average_weight(delta, cell_size, chunk(i, 3), ndim);
       for (int q = 0; q < Nquantities; ++q) {
         Kokkos::atomic_add(&output.at_ivar(cell, q), weight * chunk(i, 4 + q));
       }
