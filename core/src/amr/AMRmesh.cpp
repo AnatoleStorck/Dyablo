@@ -282,15 +282,16 @@ AMRmesh::GhostMap_t discover_ghosts(
 
           // Verify that the whole same-size virtual neighbor is owned by neighbor_rank
           // i.e : last suboctant of same-size neighbor is owned by the same MPI
-          // TODO : get morton of last neighbor to filter even more
           int level_diff = (int)level_max-(int)level;
-          morton_t morton_next = shift_level(morton_n, level_diff) + 1;
-                   morton_next = shift_level(morton_next, level_diff) - 1;
+          // morton_n is already expressed at level_max. Fill its trailing
+          // descendant bits to get the inclusive end of this neighbor's range.
+          // Shifting it again can overflow and omit ghosts for other owners.
+          morton_t morton_last = morton_n | ((morton_t(1) << (3 * level_diff)) - 1);
             
           register_neighbor(neighbor_rank, neighbor_face);
           if(  !iOct.isIntermediate // if intermediate it has a matching intermediate neighbor with same size
             && level != level_max  // if it's already at level_max, neighbor can't be smaller
-            && morton_next >= morton_intervals_device(neighbor_rank+1) // All suboctants are owned by the same process
+            && morton_last >= morton_intervals_device(neighbor_rank+1) // Neighbors span multiple processes
           )
           {
             // Neighbors may be scattered between multiple MPIs  

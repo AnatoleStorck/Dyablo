@@ -2,6 +2,7 @@ set +e
 set -x
 set -o pipefail
 
+nmpi=${1:-1}
 err_count=0
 run_count=0
 out_list=()
@@ -18,7 +19,7 @@ run_and_verify(){
     run_stdout_filename=$out/run.txt
     verification_stdout_filename=$out/verification.txt
     echo "Testing : Execution logs in artifact $run_stdout_filename"
-    .gitlab-ci/run_testcase_mpi.sh $ini_file 1 &> $run_stdout_filename
+    .gitlab-ci/run_testcase_mpi.sh "$ini_file" "$nmpi" &> "$run_stdout_filename"
     if [ $? -eq 0 ]
     then
 	    echo "run ${ini_file} success"
@@ -76,6 +77,11 @@ run_and_verify test_dual_energy_cold_flow.ini "validate_dual_energy.py dual_ener
 
 run_and_verify stromgren.ini "validate_stromgren.py stromgren_main.xmf 5e-2 ../../../strom/stromgren.png" strom 
 run_and_verify stromgren_cosmo.ini "validate_stromgren.py stromgren_main.xmf 0.1 ../../../strom_cosmo/stromgren.png" strom_cosmo
+
+# Create fake ICs
+cd build/dyablo/bin
+python3 ../../../settings/ICs/create_external_HDF5_ICs.py
+run_and_verify test_external_HDF5_ICs.ini "validate_external_HDF5_ICs.py external_HDF5_ICs_main.xmf ../../../external_ICs/external_ICs.png" external_ICs
 
 echo "${err_count}/${run_count} runs failed"
 

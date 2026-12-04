@@ -110,3 +110,6 @@ configure_file(validate_star_feedback.py validate_star_feedback.py COPYONLY)
 configure_file(test_dual_energy_cold_flow.ini test_dual_energy_cold_flow.ini COPYONLY)
 configure_file(validate_dual_energy.py validate_dual_energy.py COPYONLY)
 
+# Initial conditions from other code test
+configure_file(test_external_HDF5_ICs.ini test_external_HDF5_ICs.ini COPYONLY)
+configure_file(../../settings/ICs/validate_external_HDF5_ICs.py validate_external_HDF5_ICs.py COPYONLY)

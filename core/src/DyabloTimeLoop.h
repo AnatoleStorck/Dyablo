@@ -467,12 +467,20 @@ public:
     m_scalar_data.set<real_t>("dt", 1.0); // Setting initial value for dt to avoid problems with MHD kernels
 
     std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
-    // Instanciates and merges every condition listed in amr/markers_kernel
-    this->refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple",
-      configMap,
-      m_foreach_cell,
-      timers
-    );
+    if (!(refine_condition_ids.size() == 1 && refine_condition_ids[0] == "none")) {
+      // Instanciates and merges every condition listed in amr/markers_kernel
+      this->refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple",
+        configMap,
+        m_foreach_cell,
+        timers
+      );
+    } else {
+      this->refine_condition = RefineConditionFactory::make_instance( "none",
+        configMap,
+        m_foreach_cell,
+        timers
+      );
+    }
 
     std::string viscosity_updater_id = configMap.getValue<std::string>("viscosity", "update", "none");
     if (viscosity_updater_id != "none") {
@@ -939,9 +947,11 @@ public:
         }
         timers.get("MPI ghosts").stop();
 
-        timers.get("AMR: Mark cells").start();
-        refine_condition->mark_cells( U, m_scalar_data );
-        timers.get("AMR: Mark cells").stop();
+        if (refine_condition) {
+          timers.get("AMR: Mark cells").start();
+          refine_condition->mark_cells( U, m_scalar_data );
+          timers.get("AMR: Mark cells").stop();
+        }
 
         // Backup old mesh
         mapUserData->save_old_mesh(U);

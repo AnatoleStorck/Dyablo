@@ -99,6 +99,13 @@ R"xml(
 
 }
 
+struct UnitDef_t {
+  std::string mass;
+  std::string density;
+  std::string length;
+  std::string time;
+};
+
 class IOManager_hdf5 : public IOManager{
 public: 
   IOManager_hdf5(
@@ -115,7 +122,14 @@ public:
     ymax(configMap.getValue<real_t>("mesh", "ymax", 1.0)),
     zmin(configMap.getValue<real_t>("mesh", "zmin", 0.0)),
     zmax(configMap.getValue<real_t>("mesh", "zmax", 1.0)),
-    output_real_type(configMap.getValue<OutputRealType>("output", "output_real_type", OT_FLOAT))
+    output_real_type(configMap.getValue<OutputRealType>("output", "output_real_type", OT_FLOAT)),
+    use_units(configMap.getValue<bool>("ini", "convert_units", false)),
+    units({
+      .mass    = configMap.getValue<std::string>("units", "mass", ""),
+      .density = configMap.getValue<std::string>("units", "density", ""),
+      .length  = configMap.getValue<std::string>("units", "length", ""),
+      .time    = configMap.getValue<std::string>("units", "time", "")
+    })
   {
     {
       std::string write_variables = configMap.getValue<std::string>("output", "write_variables", "rho" );
@@ -207,6 +221,9 @@ private:
   const real_t zmin, zmax;
 
   OutputRealType output_real_type;
+
+  bool use_units;
+  UnitDef_t units;
 
   std::vector<std::unique_ptr<DerivedFields>> derived_fields;
 };
@@ -537,6 +554,19 @@ R"xml(
         timers.get("DerivedFields").stop();
       }
     }
+
+    // Write units into file
+    if (use_units) {
+      std::cout << "outputting units" << std::endl;
+      if (!units.density.empty())
+        hdf5_writer.write_string_attribute("units/density", units.density);
+      if (!units.mass.empty())
+        hdf5_writer.write_string_attribute("units/mass", units.mass);
+      if (!units.length.empty())
+        hdf5_writer.write_string_attribute("units/length", units.length);
+      if (!units.time.empty())
+        hdf5_writer.write_string_attribute("units/time", units.time);
+    }
   }
 
   for( const auto& p : write_particle_attributes )
@@ -553,6 +583,7 @@ R"xml(
     else
       std::cout << "WARNING : Output particle array requested but not enabled : '" << particle_array << "'" << std::endl;
   }
+
 }
 
 template <typename output_real_t>
