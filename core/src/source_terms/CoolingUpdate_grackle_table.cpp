@@ -578,6 +578,7 @@ public:
       KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell) {
         // Read outside of `if constexpr` so that it is captured by the device lambda
         [[maybe_unused]] const bool dual_energy_on = dual_energy;
+        const real_t gamma_m1_loc = gamma_m1;
 
         ConsState u = policy.getConsState(Uin, iCell);
         PrimState q = policy.consToPrim(u);
@@ -585,7 +586,7 @@ public:
         real_t p_thermal = q.p;
         if constexpr ( Policy::has_dual_energy() )
           if( dual_energy_on )
-            p_thermal = gamma_m1 * u.e_int;
+            p_thermal = gamma_m1_loc * u.e_int;
 
         // Initial state
         auto rho_physical = Units::supercomoving_to_physical<Units::Density>(q.rho, aexp) * code_density;
@@ -622,7 +623,7 @@ public:
         const real_t p_thermal_new = Units::physical_to_supercomoving<Units::Pressure>(P_physical.convert_to(code_pressure), aexp);
 
         // Update state
-        const real_t delta_e_int = (p_thermal_new - p_thermal) / gamma_m1;
+        const real_t delta_e_int = (p_thermal_new - p_thermal) / gamma_m1_loc;
         u.e_tot += delta_e_int;
         if constexpr ( Policy::has_dual_energy() )
           u.e_int += delta_e_int;
