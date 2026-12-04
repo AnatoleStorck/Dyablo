@@ -847,18 +847,22 @@ public:
         // Create new field containing total mass
         U.new_fields({"rho_g"});
 
-        // Backup gas density
-        U.move_field("rho_bak", "rho");
+        enum VarIndex_density { IRho, IRhoG };
+        auto Urho = U.getAccessor({{"rho", IRho}, {"rho_g", IRhoG}});
+        m_foreach_cell.foreach_cell("DyabloTimeLoop::copy_gas_density", U.getShape(),
+          KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
+        {
+          Urho.at(iCell, IRhoG) = Urho.at(iCell, IRho);
+        });
 
-        for (auto &particle_update_density : particle_update_densities) {
-          // Particle updates assume rho to be the current density
-          // and update rho_g = rho + rho_particles
+        for (auto &particle_update_density : particle_update_densities)
           particle_update_density->update( U, m_scalar_data );
 
-          // rho ← rho_g, so that the next particle update
-          // sees the updated density
-          U.move_field("rho", "rho_g");
-        }
+        U.move_field("rho_bak", "rho");
+        U.move_field("rho", "rho_g");
+        timers.get("MPI ghosts").start();
+        communicate_ghosts({"rho"});
+        timers.get("MPI ghosts").stop();
       }
 
       gravity_solver->update_gravity_field(U, m_scalar_data);
@@ -870,7 +874,11 @@ public:
 
       // Restore rho before projection (only if particle projection)
       if( !particle_update_densities.empty() )
+      {
+        U.move_field("rho_g", "rho");
         U.move_field("rho", "rho_bak");
+        U.delete_field("rho_g");
+      }
     }
 
     // Move particles

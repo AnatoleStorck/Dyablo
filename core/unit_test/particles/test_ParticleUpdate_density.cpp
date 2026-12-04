@@ -78,8 +78,8 @@ void run_test(int ndim, std::string particle_update_density_id)
   foreach_cell.foreach_cell( "Init_U", Uin.getShape(),
     CELL_LAMBDA( const ForeachCell::CellIndex& iCell )
   {
-    Uin.at(iCell, IRHO) = 0;
-    Uin.at(iCell, IRHOG) = 0;
+    Uin.at(iCell, IRHO) = 0.25;
+    Uin.at(iCell, IRHOG) = Uin.at(iCell, IRHO);
   });
 
   std::string name = (ndim == 2 ? "2D_" : "3D_") + particle_update_density_id;
@@ -141,6 +141,9 @@ void run_test(int ndim, std::string particle_update_density_id)
   ScalarSimulationData dummy_scalar_data;
   particle_update_density->update( U, dummy_scalar_data );
 
+  // Do the particle update a second time to make sure
+  // rho_g doesn't get overriden
+  particle_update_density->update( U, dummy_scalar_data );
 
   real_t rho_mean_local = 0.; 
   const auto iter_space = Uin.getShape(); 
@@ -157,7 +160,8 @@ void run_test(int ndim, std::string particle_update_density_id)
   GlobalMpiSession::get_comm_world().MPI_Allreduce(&rho_mean_local, &rho_mean, 1., MpiComm::MPI_Op_t::SUM);
   printf("Rank: %d, rhomean = %.5e, rhomean_local = %.5e\n", mpi_rank, rho_mean, rho_mean_local);
 
-  EXPECT_NEAR( rho_mean, 1.0 , 1e-10);
+  // 2.25 is 0.25 from the hydro + 2×1 from the particle update
+  EXPECT_NEAR( rho_mean, 2.25 , 1e-10);
 
   int iter = 0;
   int time = 0;

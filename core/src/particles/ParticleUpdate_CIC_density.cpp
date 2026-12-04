@@ -38,24 +38,24 @@ public:
     timers.get("ParticleUpdate_CIC_density").start();
 
     enum VarIndex_g{
-      IRho, IRhoG
+      IRhoG
     };
     enum VarIndex_particle{
       IMass
     };
 
-    auto Uin = U.getAccessor( {{"rho", IRho}, {"rho_g", IRhoG}} );
+    auto Uin = U.getAccessor( {{"rho_g", IRhoG}} );
     const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
     UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"mass", IMass}} );
 
-    ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
-
-    foreach_cell.foreach_cell( "ParticleUpdate_CIC_density::copy_density", Uin.getShape(),
+    foreach_cell.foreach_ghost_cell("ParticleUpdate_CIC_density::clear_ghost_density", U.getShape(),
       KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell )
     {
-      Uin.at(iCell, IRhoG) = Uin.at(iCell, IRho);
+      Uin.at(iCell, IRhoG) = 0;
     });
-    
+
+    ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
+
     foreach_particle.foreach_particle( "ParticleUpdate_CIC_density::projection", Ppos,
       KOKKOS_LAMBDA( const ForeachParticle::ParticleIndex& iPart )
     {
