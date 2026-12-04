@@ -87,13 +87,15 @@ struct SinkTestSetup
   }
 };
 
-enum VarIndex_hydro{ IRho, IE_tot, IRho_vx, IRho_vy, IRho_vz };
+enum VarIndex_hydro{ IRho, IE_tot, IRho_vx, IRho_vy, IRho_vz, IE_int };
 
+/// e_int (dual energy) is part of the hydro state read by the sink plugins
 UserData::FieldAccessor hydro_accessor( UserData& U )
 {
-  U.new_fields( {"rho", "e_tot", "rho_vx", "rho_vy", "rho_vz"} );
+  U.new_fields( {"rho", "e_tot", "rho_vx", "rho_vy", "rho_vz", "e_int"} );
   return U.getAccessor( { {"rho",IRho}, {"e_tot",IE_tot},
-                          {"rho_vx",IRho_vx}, {"rho_vy",IRho_vy}, {"rho_vz",IRho_vz} } );
+                          {"rho_vx",IRho_vx}, {"rho_vy",IRho_vy}, {"rho_vz",IRho_vz},
+                          {"e_int",IE_int} } );
 }
 
 /// Gas mass, momentum and angular momentum about `center` of the cells within half_width of
@@ -156,6 +158,7 @@ void init_flow( ForeachCell& foreach_cell, UserData& U, real_t rho0, real_t P0, 
     Uin.at(iCell, IRho_vy) = rho*v;
     Uin.at(iCell, IRho_vz) = rho*w;
     Uin.at(iCell, IE_tot) = P0/(gamma0-1) + 0.5*rho*(u*u+v*v+w*w);
+    Uin.at(iCell, IE_int) = P0/(gamma0-1);
   });
 }
 
@@ -184,6 +187,7 @@ void init_collapsing_peak( ForeachCell& foreach_cell, UserData& U, const pos_t& 
     Uin.at(iCell, IRho_vy) = rho*v;
     Uin.at(iCell, IRho_vz) = rho*w;
     Uin.at(iCell, IE_tot) = P0/(gamma0-1) + 0.5*rho*(u*u+v*v+w*w);
+    Uin.at(iCell, IE_int) = P0/(gamma0-1);
   });
 }
 
@@ -451,6 +455,7 @@ void run_formation_mask_footprint( int order )
       Uin.at(iCell, IRho_vy) = 0;
       Uin.at(iCell, IRho_vz) = 0;
       Uin.at(iCell, IE_tot) = P0/(gamma0-1);
+      Uin.at(iCell, IE_int) = P0/(gamma0-1);
     });
   }
 
