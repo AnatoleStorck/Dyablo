@@ -18,7 +18,8 @@ public:
           Timers& timers) 
   : foreach_cell(foreach_cell),
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
-    timers(timers)
+    timers(timers),
+    particle_array_name(configMap.getValue<std::string>("cic_density", "array_name", "particles"))
   {}
 
   ~ParticleUpdate_CIC_density() {}
@@ -37,24 +38,24 @@ public:
     timers.get("ParticleUpdate_CIC_density").start();
 
     enum VarIndex_g{
-      IRho, IRhoG
+      IRhoG
     };
     enum VarIndex_particle{
       IMass
     };
 
-    auto Uin = U.getAccessor( {{"rho", IRho}, {"rho_g", IRhoG}} );
-    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( "particles" );
-    UserData::ParticleAccessor Pdata = U.getParticleAccessor( "particles", {{"mass", IMass}} );
+    auto Uin = U.getAccessor( {{"rho_g", IRhoG}} );
+    const ForeachParticle::ParticleArray& Ppos = U.getParticleArray( particle_array_name );
+    UserData::ParticleAccessor Pdata = U.getParticleAccessor( particle_array_name, {{"mass", IMass}} );
+
+    foreach_cell.foreach_ghost_cell("ParticleUpdate_CIC_density::clear_ghost_density", U.getShape(),
+      KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell )
+    {
+      Uin.at(iCell, IRhoG) = 0;
+    });
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
-    foreach_cell.foreach_cell( "ParticleUpdate_CIC_density::copy_density", Uin.getShape(),
-      KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell )
-    {
-      Uin.at(iCell, IRhoG) = Uin.at(iCell, IRho);
-    });
-    
     foreach_particle.foreach_particle( "ParticleUpdate_CIC_density::projection", Ppos,
       KOKKOS_LAMBDA( const ForeachParticle::ParticleIndex& iPart )
     {
@@ -143,7 +144,8 @@ public:
 private:
   ForeachCell& foreach_cell;
   ForeachParticle foreach_particle;
-  Timers& timers;  
+  Timers& timers;
+  std::string particle_array_name;
 };
 
 } // namespace dyablo

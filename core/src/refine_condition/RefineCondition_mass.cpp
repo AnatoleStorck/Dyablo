@@ -77,6 +77,13 @@ public:
     if (particle_update_density) {
       if (!U.has_field("rho_g"))
         U.new_fields({"rho_g"});
+      enum VarIndex_density { IRho, IRhoG };
+      auto Urho = U.getAccessor({{"rho", IRho}, {"rho_g", IRhoG}});
+      foreach_cell.foreach_cell("RefineCondition_mass::copy_gas_density", U.getShape(),
+        KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
+      {
+        Urho.at(iCell, IRhoG) = Urho.at(iCell, IRho);
+      });
       particle_update_density->update( U, scalar_data );
       field_name = "rho_g";
     }

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <type_traits>
 #include <cassert>
+#include <list>
+#include <ranges>
 
 #include "utils/mpi/GlobalMpiSession.h"
 #include "utils/config/inih/ini.h"
@@ -195,33 +197,29 @@ std::string to_string( const T& v )
 
 } // namespace Impl
 
-class ConfigMap
+class ConfigMap_container
 {
 protected:
-  /// ConfigMap cannot be copied to ensure default values are registered in original ConfigMap
-  ConfigMap( const ConfigMap& ) = default;
+  /// ConfigMap_container cannot be copied to ensure default values are registered in original ConfigMap
+  ConfigMap_container( const ConfigMap_container& ) = default;
 
 public:
-  ConfigMap( const std::string& str )
-    : ConfigMap(str.c_str())
+  ConfigMap_container( const std::string& str )
+    : ConfigMap_container(str.c_str())
   {}
 
   /// Read configmap from string (null terminated)
-  ConfigMap(const char* str)
+  ConfigMap_container(const char* str)
   {
     int error = ini_parse_string(str, valueHandler, this);
-
     DYABLO_ASSERT_HOST_RELEASE( error == 0, "Error in .ini file line " << error );
-    this->print_config = this->getValue<bool>( "ini", "print_config", false );
-    this->convert_units = this->getValue<bool>( "ini", "convert_units", false );
-
   }
 
-  ConfigMap( ConfigMap&& ) = default;
+  ConfigMap_container( ConfigMap_container&& ) = default;
 
   /// Read configmap from file and broadcast : 
   ///   this is an MPI collective that create the same ConfigMap on every process
-  static ConfigMap broadcast_parameters(std::string filename)
+  static ConfigMap_container broadcast_parameters(std::string filename)
   {
     const dyablo::MpiComm& mpi_comm = dyablo::GlobalMpiSession::get_comm_world();
     int myRank = mpi_comm.MPI_Comm_rank();
@@ -259,7 +257,7 @@ public:
     mpi_comm.MPI_Bcast(&buffer[0], buffer_size+1, 0);
     
     // now all MPI rank should have buffer filled, try to build a ConfigMap
-    ConfigMap configMap(buffer);
+    ConfigMap_container configMap(buffer);
 
     if (buffer)
       delete [] buffer;
@@ -332,7 +330,7 @@ public:
     }
     T& res = *res_ptr;    
 
-    if( print_config )
+    if( ConfigMap_container::print_config() )
     {
       std::cout << ".ini ";
       if( is_present ) 
@@ -367,7 +365,7 @@ public:
       //unit is deduced here to avoid triggering "code units not set" when raw float is given in getValue_in_code_unit
       value = value_u.convert_to( unit() ); 
 
-      if( this->convert_units )
+      if( ConfigMap_container::convert_units() )
       {
         section = tolower(section);
         name = tolower(name);
@@ -508,6 +506,21 @@ public:
     }
     o.flags(initial_format);
   }
+
+  /// Global value : enable printing result of getValue in console in all ConfigMaps
+  static bool& print_config()
+  {
+    static bool val = false;
+    return val;
+  }
+
+  /// Global value : enable storing values in code units in all ConfigMaps
+  static bool& convert_units()
+  {
+    static bool val = false;
+    return val;
+  }
+
 protected:
   struct value_container{
     std::string value;
@@ -515,17 +528,16 @@ protected:
     bool used = false;
   };
 
-  bool print_config;
-  bool convert_units;
-
   std::map<std::string, std::map< std::string, value_container> > _values;
   static int valueHandler( void* user, const char* section_cstr, const char* name_cstr,
                             const char* value_cstr )
   {
-    ConfigMap* reader = (ConfigMap*)user;
+    ConfigMap_container* reader = (ConfigMap_container*)user;
     std::string section = tolower(section_cstr);
     std::string name = tolower(name_cstr);
     std::string value (value_cstr);
+    if( reader->_values.contains(section) && reader->_values[section].contains(name) )
+      std::cout << "Warning (.ini) : " << section << "/" << name << " already exists, taking last value : " <<  reader->_values[section][name].value << " -> " << std::string(value) << std::endl;
     reader->_values[section][name] = value_container{std::string(value), true};
     return 1;
   }
@@ -536,3 +548,249 @@ protected:
     return str;
   }
 };
+
+class ConfigMap
+{
+protected:
+  std::shared_ptr<ConfigMap_container> root;
+  std::list<std::shared_ptr<ConfigMap_container>> overrides;
+
+  std::string suffix_section;
+
+  /// ConfigMap cannot be copied to ensure default values are registered in original ConfigMap
+  ConfigMap( const ConfigMap& ) = default;
+
+public:
+  ConfigMap( ConfigMap&& ) = default;
+  ConfigMap( ConfigMap_container&& container, std::string suffix_section )
+    : root(std::make_shared<ConfigMap_container>( std::move(container) )),
+      suffix_section(suffix_section)
+  {
+    ConfigMap_container::print_config() = this->getValue<bool>( "ini", "print_config", ConfigMap_container::print_config() );
+    // Call twice to actually print config for ini/print_config if needed
+    ConfigMap_container::print_config() = this->getValue<bool>( "ini", "print_config", ConfigMap_container::print_config() );
+    ConfigMap_container::convert_units() = this->getValue<bool>( "ini", "convert_units", ConfigMap_container::convert_units() );
+  }
+
+  ConfigMap( ConfigMap_container&& container )
+    : ConfigMap( std::move(container), "" )
+  {}
+
+  ConfigMap( ConfigMap&& parent, std::string suffix_section )
+     : ConfigMap( std::move(parent) )
+  { this->suffix_section = suffix_section; }
+
+  ConfigMap( const ConfigMap& parent, std::string suffix_section )
+     : ConfigMap( parent )
+  { this->suffix_section = suffix_section; }
+
+  ConfigMap override( ConfigMap_container&& overrides ) const
+  {
+    ConfigMap res( *this );
+    res.overrides.emplace_front( std::make_shared<ConfigMap_container>( std::move(overrides) ) );
+    return res;
+  } 
+
+  template< typename T >
+  T getValue( std::string section, std::string name, const T& default_value )
+  {
+    // If we have overriden sections, return the first `getValue`
+    if (!suffix_section.empty()) {
+      std::cout << "Trying to get " << section << ":" << suffix_section << "/" << name << std::endl;
+      if (root->hasValue( section + ":" + suffix_section, name ))
+        return root->getValue<T>( section + ":" + suffix_section, name );
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue<T>( section, name );
+    }
+    return root->getValue<T>( section, name, default_value );
+  }
+
+  template< typename T >
+  T getValue( std::string section, std::string name)
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue( section + ":" + suffix_section, name ))
+        return root->getValue<T>( section + ":" + suffix_section, name );
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue<T>( section, name );
+    }
+    return root->getValue<T>( section, name );
+  }
+  
+  template<typename Unit_t>
+  real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, const std::string& default_value_str)
+  {
+    if (!suffix_section.empty()) {
+      if ( root->hasValue(section + ":" + suffix_section, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + suffix_section, name, unit );
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_unit<Unit_t>( section, name, unit );
+    }
+
+    return root->getValue_in_unit<Unit_t>( section, name, unit, default_value_str );
+  }
+
+  template<typename Unit_t>
+  real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit, real_t default_value)
+  {
+    if (!suffix_section.empty()) {
+      if ( root->hasValue(section + ":" + suffix_section, name) )
+        return root->getValue_in_unit<Unit_t>( section + ":" + suffix_section, name, unit );
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_unit<Unit_t>( section, name, unit );
+    }
+    return root->getValue_in_unit<Unit_t>( section, name, unit, default_value );
+  }
+
+  template<typename Unit_t>
+  real_t getValue_in_unit(std::string section, std::string name, const Unit_t& unit)
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_unit<Unit_t>(section + ":" + suffix_section, name, unit);
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_unit<Unit_t>( section, name, unit );
+    }
+    return root->getValue_in_unit<Unit_t>( section, name, unit );
+  }
+
+  template<typename Unit_t>
+  real_t getValue_in_code_unit(std::string section, std::string name)
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_code_unit<Unit_t>( section, name );
+    }
+    return root->getValue_in_code_unit<Unit_t>( section, name );
+  }
+
+  template<typename Unit_t>
+  real_t getValue_in_code_unit(std::string section, std::string name, const std::string& default_value_str)
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
+    }
+
+    for( auto& c : overrides )
+    {      
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_code_unit<Unit_t>( section, name );
+    }
+    return root->getValue_in_code_unit<Unit_t>( section, name, default_value_str );
+  }
+
+  template<typename Unit_t>
+  real_t getValue_in_code_unit(std::string section, std::string name, real_t default_value)
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return root->getValue_in_code_unit<Unit_t>(section + ":" + suffix_section, name);
+    }
+
+    for( auto& c : overrides )
+    {      
+      if( c->hasValue( section, name ) )
+        return c->getValue_in_code_unit<Unit_t>( section, name );
+    }
+    return root->getValue_in_code_unit<Unit_t>( section, name, default_value );
+  }
+
+  bool hasValue( std::string section, std::string name )
+  {
+    if (!suffix_section.empty()) {
+      if (root->hasValue(section + ":" + suffix_section, name))
+        return true;
+    }
+
+    for( auto& c : overrides )
+    {
+      if( c->hasValue( section, name ) )
+        return true;
+    }
+    return root->hasValue( section, name );
+  }
+
+  void output(std::ostream& o)
+  {
+    root->output(o);
+
+    for( auto& c : overrides )
+    {
+      o << "# Overrides" << std::endl;
+      c->output(o);
+    }
+  }
+
+  ConfigMap with_uid( const std::string uid ) {
+    ConfigMap res ( *this, uid );
+    return res;
+  }
+
+  /// Create a copy that shares the same root (so getValue defaults are registered in the original)
+  ConfigMap clone() const {
+    return ConfigMap( *this );
+  }
+};
+
+namespace dyablo {
+
+  /***
+  * Helper function to parse plugin id with optional uid (format : "id:uid")
+  * and return corresponding {plugin_id, uid} pair
+  */
+  inline std::pair<std::string, std::string> getPluginIdAndUid( const std::string& raw_id ) {
+    size_t pos = raw_id.find(':');
+    if( pos == std::string::npos ) {
+      return {raw_id, ""};
+    } else {
+      std::string id = raw_id.substr(0,pos);
+      std::string uid = raw_id.substr(pos+1);
+      return {id, uid};
+    }
+  }
+
+  /***
+  * Helper function to parse plugin id with optional uid (format : "id:uid")
+  * and return corresponding {plugin_id, ConfigMap} pair.
+  * 
+  * The ConfigMap is overriden so that accessing [section].var
+  * will first look for [section:uid].var before looking for [section].var 
+  * in original configMap.
+  */
+  inline std::pair<std::string, ConfigMap> getPluginIdAndConfigMap( const std::string& raw_id, ConfigMap& configMap ) {
+    const auto [id, uid] = getPluginIdAndUid( raw_id );
+    if( uid.empty() ) {
+      return {id, configMap.clone()};
+    } else {
+      return {id, configMap.with_uid( uid )};
+    }
+  }
+
+} // namespace dyablo

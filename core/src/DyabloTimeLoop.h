@@ -67,6 +67,7 @@ public:
   }
 };
 
+
 /***
  * Contains information to determine is specific operations must be executed or not at each timestep
  * ( output, checkpoint, end, ... )
@@ -294,9 +295,11 @@ public:
 
       for( std::string init_name : initial_conditions_ids )
       {
+        auto [init_name_base, configMap_copy] = getPluginIdAndConfigMap(init_name, configMap);
+
         std::unique_ptr<InitialConditions> initial_conditions =
-          InitialConditionsFactory::make_instance(init_name,
-            configMap,
+          InitialConditionsFactory::make_instance(init_name_base,
+            configMap_copy,
             m_foreach_cell,
             timers);
         initial_conditions->init( U );
@@ -338,22 +341,28 @@ public:
     this->m_loadbalance_coherent_levels = configMap.getValue<int>("amr", "loadbalance_coherent_levels", 3);
 
     std::string gravity_solver_id = configMap.getValue<std::string>("gravity", "solver", "none");
-    this->gravity_solver = GravitySolverFactory::make_instance( gravity_solver_id,
-        configMap,
-        m_foreach_cell,
-        timers
-      );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(gravity_solver_id, configMap);
+      this->gravity_solver = GravitySolverFactory::make_instance( id_base,
+          configMap_copy,
+          m_foreach_cell,
+          timers
+        );
+    }
     if( this->gravity_solver )
       m_gravity_type = configMap.getValue<GravityType>("gravity", "gravity_type", GRAVITY_NONE);
     else
       m_gravity_type = GRAVITY_NONE;
 
     std::string gravity_update_id = configMap.getValue<std::string>("gravity", "hydro_update", m_gravity_type==GRAVITY_NONE?"none":"HydroUpdate_gravity");
-    this->gravity_update = HyperbolicUpdateFactory::make_instance( gravity_update_id,
-        configMap,
-        m_foreach_cell,
-        timers
-      );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(gravity_update_id, configMap);
+      this->gravity_update = HyperbolicUpdateFactory::make_instance( id_base,
+          configMap_copy,
+          m_foreach_cell,
+          timers
+        );
+    }
 
     this->m_iteration_handler = std::make_unique<IterationHandler>(configMap, m_scalar_data);
 
@@ -376,11 +385,14 @@ public:
 
 
 
-    this->godunov_updater = HyperbolicUpdateFactory::make_instance( godunov_updater_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(godunov_updater_id, configMap);
+      this->godunov_updater = HyperbolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
+        timers
+      );
+    }
 
     // Dual-energy formulation : the Hydro states carry the internal energy e_int.
     // Create it if it does not exist, and initialize it to E_tot - E_kin unless it comes from a restart.
@@ -398,48 +410,49 @@ public:
         init_e_int_field( configMap );
     }
 
-    std::string particle_position_updater_id = configMap.getValue<std::string>("particles", "update_position", "none");
-    this->particle_position_updater = ParticleUpdateFactory::make_instance( particle_position_updater_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    const auto& make_and_push = [&]( const std::string& id, auto& container) {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(id, configMap);
 
-    std::string particle_update_density_id = configMap.getValue<std::string>("particles", "update_density", "none");
-    this->particle_update_density = ParticleUpdateFactory::make_instance( particle_update_density_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
-
-    std::string particle_spawn_id = configMap.getValue<std::string>("particles", "spawn", "none");
-    this->particle_spawn = ParticleUpdateFactory::make_instance( particle_spawn_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
-
-    std::vector<std::string> particle_update_source_term_ids = configMap.getValue<std::vector<std::string>>("particles", "source_term", {});
-    for (auto particle_update_source_term_id: particle_update_source_term_ids) {
-      this->particle_source_updaters.push_back(ParticleUpdateFactory::make_instance( particle_update_source_term_id,
-        configMap,
-        m_foreach_cell,
+      container.push_back(ParticleUpdateFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
         timers
       ));
-    }
+    };
+
+    std::vector<std::string> particle_position_updater_ids = configMap.getValue<std::vector<std::string>>("particles", "update_position", {});
+    for (auto &particle_position_updater_id: particle_position_updater_ids)
+      make_and_push(particle_position_updater_id, this->particle_position_updaters);
+
+    std::vector<std::string> particle_update_density_ids = configMap.getValue<std::vector<std::string>>("particles", "update_density", {});
+    for (auto &particle_update_density_id: particle_update_density_ids)
+      make_and_push(particle_update_density_id, this->particle_update_densities);
+
+
+    std::vector<std::string> particle_spawn_ids = configMap.getValue<std::vector<std::string>>("particles", "spawn", {});
+    for (auto &particle_spawn_id: particle_spawn_ids)
+        make_and_push(particle_spawn_id, this->particle_spawns);
+
+    std::vector<std::string> particle_update_source_term_ids = configMap.getValue<std::vector<std::string>>("particles", "source_term", {});
+    for (auto &particle_update_source_term_id: particle_update_source_term_ids)
+      make_and_push(particle_update_source_term_id, this->particle_source_updaters);
 
     std::string mapUserData_id = configMap.getValue<std::string>("amr", "remap", "MapUserData_mean");
-    this->mapUserData = MapUserDataFactory::make_instance( mapUserData_id,
-      configMap,
-      this->m_foreach_cell,
-      timers
-    );
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(mapUserData_id, configMap);
+      this->mapUserData = MapUserDataFactory::make_instance( id_base,
+        configMap_copy,
+        this->m_foreach_cell,
+        timers
+      );
+    }
 
     std::string iomanager_id = configMap.getValue<std::string>("output", "backend", "IOManager_hdf5");
     if( m_enable_output )
     {
-      this->io_manager = IOManagerFactory::make_instance( iomanager_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(iomanager_id, configMap);
+      this->io_manager = IOManagerFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
@@ -448,8 +461,9 @@ public:
     std::string iomanager_checkpoint_id = configMap.getValue<std::string>("output", "checkpoint", "IOManager_checkpoint");
     if( m_enable_checkpoint )
     {
-      this->io_manager_checkpoint = IOManagerFactory::make_instance( iomanager_checkpoint_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(iomanager_checkpoint_id, configMap);
+      this->io_manager_checkpoint = IOManagerFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
@@ -457,9 +471,11 @@ public:
 
     std::vector<std::string> compute_dt_ids = configMap.getValue<std::vector<std::string>>("dt", "dt_kernel", {"Compute_dt_hydro"});
     DYABLO_ASSERT_HOST_RELEASE(compute_dt_ids.size() > 0, "dt_kernel should not be empty !");
-    for (auto compute_dt_id: compute_dt_ids) {
-      this->compute_dt.push_back(Compute_dtFactory::make_instance( compute_dt_id,
-        configMap,
+    for (auto &compute_dt_id: compute_dt_ids) {
+      auto [compute_dt_id_base, configMap_copy] = getPluginIdAndConfigMap(compute_dt_id, configMap);
+
+      this->compute_dt.push_back(Compute_dtFactory::make_instance( compute_dt_id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       ));
@@ -468,9 +484,10 @@ public:
 
     std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
     if (!(refine_condition_ids.size() == 1 && refine_condition_ids[0] == "none")) {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap("RefineCondition_multiple", configMap);
       // Instanciates and merges every condition listed in amr/markers_kernel
-      this->refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple",
-        configMap,
+      this->refine_condition = RefineConditionFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       );
@@ -484,8 +501,9 @@ public:
 
     std::string viscosity_updater_id = configMap.getValue<std::string>("viscosity", "update", "none");
     if (viscosity_updater_id != "none") {
-      this->viscosity_updater = ParabolicUpdateFactory::make_instance( viscosity_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(viscosity_updater_id, configMap);
+      this->viscosity_updater = ParabolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers,
         PARABOLIC_VISCOSITY
@@ -493,8 +511,9 @@ public:
     }
     std::string tc_updater_id = configMap.getValue<std::string>("thermal_conduction", "update", "none");
     if (tc_updater_id != "none") {
-      this->thermal_conduction_updater = ParabolicUpdateFactory::make_instance( tc_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(tc_updater_id, configMap);
+      this->thermal_conduction_updater = ParabolicUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers,
         PARABOLIC_THERMAL_CONDUCTION
@@ -503,19 +522,34 @@ public:
 
     std::vector<std::string> source_updater_ids = configMap.getValue<std::vector<std::string>>("source_terms", "updates", {});
     for (auto source_updater_id: source_updater_ids) {
-      this->source_updaters.push_back(SourceUpdateFactory::make_instance( source_updater_id,
-        configMap,
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(source_updater_id, configMap);
+      this->source_updaters.push_back(SourceUpdateFactory::make_instance( id_base,
+        configMap_copy,
         m_foreach_cell,
         timers
       ));
     }
 
-    std::string rad_updater_id = configMap.getValue<std::string>("rad", "update", "none");
-    if (rad_updater_id != "none") {
-      this->rad_updater = HyperbolicUpdateFactory::make_instance( rad_updater_id,
-        configMap,
-        m_foreach_cell,
-        timers);
+    {
+      std::vector<std::string> rad_updaters_ids = configMap.getValue<std::vector<std::string>>("rad", "update", {});
+      std::set<std::string> all_groups;
+      for (auto rad_updater_id: rad_updaters_ids) {
+        auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_updater_id, configMap);
+        std::string group_name = configMap_copy.getValue<std::string>("rad", "group_name", "rad");
+        this->rad_updaters.push_back({
+          group_name,
+          HyperbolicUpdateFactory::make_instance( id_base,
+            configMap_copy,
+            m_foreach_cell,
+          timers)
+        });
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find(group_name) == all_groups.end(), "Multiple rad updaters have the same group_name=`" << group_name << "`. Please set a different [rad:<uid>]/group_name for each rad updater." );
+        all_groups.insert(group_name);
+      }
+
+      // Make sure none is called `rad`, unless there is only one
+      if (all_groups.size() > 1)
+        DYABLO_ASSERT_HOST_RELEASE( all_groups.find("rad") == all_groups.end(), "Multiple rad updaters defined but one of them has no group_name. Please set [rad:<uid>]/group_name for each rad updater." );
     }
 
 
@@ -789,11 +823,12 @@ public:
       fields_to_exchange.push_back("gphi");
     }
 
-    if( this->rad_updater ){
-      fields_to_exchange.push_back("e_rad");
-      fields_to_exchange.push_back("fx_rad");
-      fields_to_exchange.push_back("fy_rad");
-      fields_to_exchange.push_back("fz_rad");
+    for (auto &[group_name, rad_updater] : rad_updaters) {
+      const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
+      fields_to_exchange.push_back("e_rad" + suffix);
+      fields_to_exchange.push_back("fx_rad" + suffix);
+      fields_to_exchange.push_back("fy_rad" + suffix);
+      fields_to_exchange.push_back("fz_rad" + suffix);
     }
 
     if (n_passive_scalars > 0)
@@ -807,14 +842,27 @@ public:
     // Update gravity
     if( gravity_solver )
     {
-      if( particle_update_density )
+      if( !particle_update_densities.empty() )
       {
+        // Create new field containing total mass
         U.new_fields({"rho_g"});
-        particle_update_density->update( U, m_scalar_data );
 
-        // Backup rho without projected particles
+        enum VarIndex_density { IRho, IRhoG };
+        auto Urho = U.getAccessor({{"rho", IRho}, {"rho_g", IRhoG}});
+        m_foreach_cell.foreach_cell("DyabloTimeLoop::copy_gas_density", U.getShape(),
+          KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
+        {
+          Urho.at(iCell, IRhoG) = Urho.at(iCell, IRho);
+        });
+
+        for (auto &particle_update_density : particle_update_densities)
+          particle_update_density->update( U, m_scalar_data );
+
         U.move_field("rho_bak", "rho");
         U.move_field("rho", "rho_g");
+        timers.get("MPI ghosts").start();
+        communicate_ghosts({"rho"});
+        timers.get("MPI ghosts").stop();
       }
 
       gravity_solver->update_gravity_field(U, m_scalar_data);
@@ -825,14 +873,19 @@ public:
       timers.get("MPI ghosts").stop();
 
       // Restore rho before projection (only if particle projection)
-      if( particle_update_density )
+      if( !particle_update_densities.empty() )
+      {
+        U.move_field("rho_g", "rho");
         U.move_field("rho", "rho_bak");
+        U.delete_field("rho_g");
+      }
     }
 
     // Move particles
-    if( particle_position_updater )
+    if( !particle_position_updaters.empty() )
     {
-      particle_position_updater->update( U, m_scalar_data );
+      for (auto &updater : particle_position_updaters)
+        updater->update( U, m_scalar_data );
       U.distributeParticles("particles");
     }
 
@@ -859,9 +912,14 @@ public:
 
       godunov_updater->update( U, m_scalar_data );
 
-      if( rad_updater )
-      {
-        U.new_fields({"e_rad_next", "fx_rad_next", "fy_rad_next", "fz_rad_next"});
+      for (auto &[group_name, rad_updater] : rad_updaters) {
+        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
+        U.new_fields({
+          "e_rad" + suffix + "_next",
+          "fx_rad" + suffix + "_next",
+          "fy_rad" + suffix + "_next",
+          "fz_rad" + suffix + "_next"
+        });
         rad_updater->update( U, m_scalar_data );
       }
 
@@ -896,12 +954,13 @@ public:
         if (this->is_glm)
           U.move_field( "psi", "psi_next" );
       }
-      if(rad_updater)
-      {
-        U.move_field( "e_rad", "e_rad_next" );
-        U.move_field( "fx_rad", "fx_rad_next" );
-        U.move_field( "fy_rad", "fy_rad_next" );
-        U.move_field( "fz_rad", "fz_rad_next" );
+
+      for (auto &[group_name, rad_updater] : rad_updaters) {
+        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
+        U.move_field( "e_rad" + suffix, "e_rad" + suffix + "_next" );
+        U.move_field( "fx_rad" + suffix, "fx_rad" + suffix + "_next" );
+        U.move_field( "fy_rad" + suffix, "fy_rad" + suffix + "_next" );
+        U.move_field( "fz_rad" + suffix, "fz_rad" + suffix + "_next" );
       }
       if ( n_passive_scalars > 0 ) {
         for (auto &name : passive_scalars_names)
@@ -909,10 +968,8 @@ public:
       }
     }
 
-    if( particle_spawn )
-    {
+    for (auto &particle_spawn : particle_spawns)
       particle_spawn->update( U, m_scalar_data );
-    }
 
     // Particle source terms
     for (auto &particle_source_updater : particle_source_updaters)
@@ -1012,11 +1069,13 @@ private:
   std::vector<std::unique_ptr<Compute_dt>> compute_dt;
   std::unique_ptr<RefineCondition> refine_condition;
   std::unique_ptr<HyperbolicUpdate> godunov_updater;
-  std::unique_ptr<HyperbolicUpdate> rad_updater;
+  std::vector<std::pair<std::string, std::unique_ptr<HyperbolicUpdate>>> rad_updaters;
   std::unique_ptr<HyperbolicUpdate> passive_scalars_update;
   bool has_mhd, is_glm; // TODO : remove this
   int ghost_count; // TODO : remove this
-  std::unique_ptr<ParticleUpdate> particle_position_updater, particle_update_density, particle_spawn;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_position_updaters;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_update_densities;
+  std::vector<std::unique_ptr<ParticleUpdate>> particle_spawns;
   std::unique_ptr<MapUserData> mapUserData;
   std::unique_ptr<IOManager> io_manager, io_manager_checkpoint;
   std::unique_ptr<GravitySolver> gravity_solver;

@@ -384,7 +384,7 @@ outputPrefix=)ini" + prefix + "\n" );
     }
   }
 
-  ConfigMap configMap = ConfigMap::broadcast_parameters( "./typed_io/restart_" + prefix + "_0.ini" );
+  ConfigMap configMap = ConfigMap_container::broadcast_parameters( "./typed_io/restart_" + prefix + "_0.ini" );
   AMRmesh amr_mesh( 3, std::array<bool,3>{false,false,false}, level_min, level_max );
   ForeachCell foreach_cell( amr_mesh, configMap );
   UserData U( configMap, foreach_cell );

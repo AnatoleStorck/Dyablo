@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
    * read parameter file and initialize a ConfigMap object
    */
   std::string input_file = std::string(argv[1]);
-  ConfigMap configMap = ConfigMap::broadcast_parameters(input_file);
+  ConfigMap configMap = ConfigMap_container::broadcast_parameters(input_file);
   if( configMap.hasValue("units","time") )
   { // Set code units
     auto unit_time = configMap.getValue<Units::Time>("units", "time");

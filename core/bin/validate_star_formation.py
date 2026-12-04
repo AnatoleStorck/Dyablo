@@ -19,7 +19,7 @@ print(f"PNG output filename : {png_filename}")
 reader = pyablo.XdmfReader()
 amr_series = reader.readTimeSeries(xmf_filename)
 part_series = reader.readTimeSeries(
-    xmf_filename.replace("main", "particles_particles_main")
+    xmf_filename.replace("main", "particles_stars_main")
 )
 
 m_gas, m_part = [], []
@@ -61,6 +61,16 @@ for amr_fname, part_fname in zip(amr_series, part_series):
 
         # Formation time should be less than current time
         np.testing.assert_array_less(tp, t[-1])
+
+        # No feedback: stars keep their birth mass
+        np.testing.assert_allclose(part_snap["birth_mass"][:], mm, rtol=rtol)
+
+        # Star ids are unique
+        ids = part_snap["id"][:]
+        ids_sorted = np.sort(ids)
+        ids_unique = np.unique(ids)
+
+        np.testing.assert_allclose(ids_sorted, ids_unique)
 
     m_gas.append(mg)
     m_gas_all.append(vol_g * np.asarray(snap.getDensity(cells)))
