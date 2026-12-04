@@ -2,7 +2,7 @@
 #include "utils/units/Units.h"
 #include "utils/misc/Dyablo_assert.h"
 #include "ForeachParticle.h"
-#include "radiative_feedback_groups.h"
+#include "utils/config/rad_groups.h"
 #include "user_data/FieldAccessor.h"
 
 #include <Kokkos_Core.hpp>
@@ -24,12 +24,12 @@ public:
     ConfigMap& configMap,
     ForeachCell& foreach_cell,
     Timers& timers)
-  : foreach_cell    ( foreach_cell ),
-    foreach_particle( foreach_cell.get_amr_mesh(), configMap ),
-    timers          ( timers ),
-    particle_array_name( configMap.getValue<std::string>("star_feedback", "array_name") ),
-    e_rad_fields    ( get_e_rad_fields(configMap) ),
-    photon_rate_physical( configMap.getValue_in_code_unit<SpawnRate>("star_feedback", "photon_rate", "1e49 /s") )
+  : foreach_cell          ( foreach_cell ),
+    foreach_particle      ( foreach_cell.get_amr_mesh(), configMap ),
+    timers                ( timers ),
+    particle_array_name   ( configMap.getValue<std::string>("star_feedback", "array_name") ),
+    e_rad_fields           ( get_e_rad_fields(configMap) ),
+    photon_rate_physical  ( configMap.getValue_in_code_unit<SpawnRate>("star_feedback", "photon_rate", "1e49 /s") )
   {
     DYABLO_ASSERT_HOST_RELEASE(!e_rad_fields.empty(),
       "ParticleUpdate_radiative_feedback: rad/update must list at least one radiation updater");

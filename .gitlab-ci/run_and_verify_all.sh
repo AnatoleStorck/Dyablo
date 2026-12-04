@@ -74,6 +74,13 @@ run_and_verify test_cooling.ini "validate_cooling.py cooling_main.xmf 0.05 ../..
 run_and_verify test_star_feedback.ini "validate_star_feedback.py feedback_main.xmf 1e-10" star_feedback
 run_and_verify test_star_rad_feedback.ini "validate_star_rad_feedback.py rad_feedback_main.xmf 1e-10" star_rad_feedback
 
+# Create mock BPASS spectra
+cd build/dyablo/bin
+python3 create_mock_BPASS_spectra.py
+cd ../../..
+
+run_and_verify test_star_rad_feedback_BPASS.ini "validate_star_rad_feedback.py rad_feedback_BPASS_main.xmf 1e-5" star_rad_feedback_BPASS
+
 run_and_verify test_dual_energy_cold_flow.ini "validate_dual_energy.py dual_energy_cold_flow_main.xmf 1e3" dual_energy_cold_flow
 
 run_and_verify stromgren.ini "validate_stromgren.py stromgren_main.xmf 5e-2 ../../../strom/stromgren.png" strom 

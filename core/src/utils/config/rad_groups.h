@@ -10,7 +10,6 @@ namespace dyablo {
 
 /**
  * uid of each radiation updater in rad/update, in order ("" when the id has no `:<uid>`).
- * Use configMap.with_uid(uid) to read that updater's [rad:<uid>] section.
  **/
 inline std::vector<std::string> get_rad_uids( ConfigMap& configMap )
 {
@@ -25,8 +24,6 @@ inline std::vector<std::string> get_rad_uids( ConfigMap& configMap )
 
 /**
  * Names of the photon density fields, one per radiation group, in the order of rad/update.
- * Same naming as in DyabloTimeLoop : each updater's rad/group_name, read from its [rad:<uid>] section
- * (falling back to [rad]). "e_rad" when group_name is "rad" (the default), "e_rad_<group_name>" otherwise.
  **/
 inline std::vector<std::string> get_e_rad_fields( ConfigMap& configMap )
 {
@@ -41,7 +38,6 @@ inline std::vector<std::string> get_e_rad_fields( ConfigMap& configMap )
 
 /**
  * Energy range of each radiation group in eV, as {lower bounds, upper bounds}, in the order of rad/update.
- * Read from each updater's rad/energy_range in its [rad:<uid>] section (falling back to [rad]),
  * written `<lo>-<hi> <unit>` (e.g. `13.6-24.6 eV`). The unit applies to both bounds.
  **/
 inline std::pair<std::vector<real_t>, std::vector<real_t>> get_rad_energy_ranges_eV( ConfigMap& configMap )
@@ -75,7 +71,8 @@ constexpr double HC_EV_A = 12398.419;     // h*c [eV * Å]
  * 
  * I assume the spectrum (spec) to be sampled uniformly.
  * 
- * spec is per unit x, so pass a photon spectrum (e.g. photons/s/Å) to get photon rates (e.g. photons/s).
+ * !! spec is per unit x !!
+ *    --> pass a photon spectrum (e.g. photons/s/Å) to get photon rates (e.g. photons/s).
  **/
 inline std::vector<double> integrate_spectrum_over_rad_groups(
   const std::vector<double>& spec, double x_min, double x_max, bool x_is_wavelength,
@@ -86,12 +83,12 @@ inline std::vector<double> integrate_spectrum_over_rad_groups(
     "integrate_spectrum_over_rad_groups: need at least 2 samples and x_max > x_min");
   const double dx = (x_max - x_min) / (n - 1);
 
-  // cumul[i] : integral of spec from x_min to x_min + i*dx
+  // integral of spec from x_min to x_min + i*dx
   std::vector<double> cumul(n, 0.0);
   for( size_t i = 1; i < n; ++i )
     cumul[i] = cumul[i-1] + 0.5 * (spec[i-1] + spec[i]) * dx;
 
-  // Integral from x_min to x, clamped to [x_min, x_max]
+  // Integral from x_min to x  (clamped to [x_min, x_max])
   auto integral_to = [&]( double x )
   {
     double t = std::clamp( (x - x_min) / dx, 0.0, double(n - 1) );

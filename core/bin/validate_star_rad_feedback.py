@@ -21,13 +21,21 @@ if not os.path.exists(xmf_filename):
 # last.ini holds photon_rate already converted to code units
 config = ConfigParser(inline_comment_prefixes=("#", ";"))
 config.read(ini_filename)
-feedback_uid = config.get("particles", "source_term").split(":")[1]
-photon_rate = config.getfloat(f"star_feedback:{feedback_uid}", "photon_rate")
+source_term, feedback_uid = config.get("particles", "source_term").split(":")
 # One e_rad field per rad/update entry (name is e_rad_<group_name>)
 rad_uids = [u.split(":")[1] for u in config.get("rad", "update").split(",")]
 e_rad_fields = [f"e_rad_{config.get(f'rad:{uid}', 'group_name')}" for uid in rad_uids]
-# The photon rate is split evenly between the radiation groups
-photon_rate_group = photon_rate / len(e_rad_fields)
+if source_term == "ParticleUpdate_radiative_feedback_BPASS":
+    # Mock spectra from create_mock_BPASS_spectra.py, for the single star of the .ini
+    from create_mock_BPASS_spectra import photon_rates_per_Msun
+    assert config.get("units", "time").split() == ["1", "kyr"] and config.get("units", "mass").split() == ["1", "solarmass"]
+    KYR_S = 1e3 * 365 * 86400  # A year is 365 days in dyablo
+    stars = "simple_particles:1"
+    photon_rate_groups = photon_rates_per_Msun(config.getfloat(stars, "metallicity")) * config.getfloat(stars, "birth_mass") * KYR_S
+else:
+    # The photon rate is split evenly between the radiation groups
+    photon_rate = config.getfloat(f"star_feedback:{feedback_uid}", "photon_rate")
+    photon_rate_groups = [photon_rate / len(e_rad_fields)] * len(e_rad_fields)
 
 reader = pyablo.XdmfReader()
 amr_series = reader.readTimeSeries(xmf_filename)
@@ -42,7 +50,7 @@ for amr_fname in amr_series:
     if t0 is None:
         t0 = t
 
-    for field in e_rad_fields:
+    for field, photon_rate_group in zip(e_rad_fields, photon_rate_groups):
         e_rad = np.asarray(snap.readAllFloat(field))
         N = (e_rad * vol).sum()
         N0.setdefault(field, N)

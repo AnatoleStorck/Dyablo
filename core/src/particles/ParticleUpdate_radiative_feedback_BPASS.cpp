@@ -15,7 +15,6 @@ namespace {
 
 // Physical constants used to convert spectra to photon rates
 // TODO: switch to using the units system at some point
-constexpr double HC_EV_A = 12398.419;          // h*c [eV * Å]
 constexpr real_t HC_ERG_A  = 1.9864458e-8;     // h*c [erg * Å]
 
 // Energy range covered by the reduced BPASS spectra produced by
@@ -46,44 +45,25 @@ public:
     ConfigMap& configMap,
     ForeachCell& foreach_cell,
     Timers& timers)
-  : foreach_cell    ( foreach_cell ),
-    foreach_particle( foreach_cell.get_amr_mesh(), configMap ),
-    timers          ( timers ),
-    particle_array_name( configMap.getValue<std::string>("star_feedback", "array_name") ),
-    e_rad_fields    ( get_e_rad_fields(configMap) ),
-    n_groups        ( e_rad_fields.size() ),
-    bpass_data_path ( configMap.getValue<std::string>(
-                        "star_feedback", "bpass_data_path",
-                        "/data/anatole/BPASS") ),
-    cosmology       ( configMap.getValue<bool>("cosmology", "active", false) ),
-    photon_rates    ( "BPASS_photon_rates",
-                      N_METALS, N_AGES, n_groups > 0 ? n_groups : 1 )
+  : foreach_cell          ( foreach_cell ),
+    foreach_particle      ( foreach_cell.get_amr_mesh(), configMap ),
+    timers                ( timers ),
+    particle_array_name   ( configMap.getValue<std::string>("star_feedback", "array_name") ),
+    e_rad_fields           ( get_e_rad_fields(configMap) ),
+    n_groups              ( e_rad_fields.size() ),
+    bpass_data_path       ( configMap.getValue<std::string>(
+                            "star_feedback", "bpass_data_path",
+                            "/data/anatole/BPASS") ),
+    cosmology             ( configMap.getValue<bool>("cosmology", "active", false) ),
+    photon_rates          ( "BPASS_photon_rates",
+                            N_METALS, N_AGES, n_groups > 0 ? n_groups : 1 )
   {
     DYABLO_ASSERT_HOST_RELEASE(n_groups > 0,
       "ParticleUpdate_radiative_feedback_BPASS: rad/update must list at least one radiation updater");
 
     // Read each group's RT bin edges from its [rad:<uid>] section
     // TODO: This is very similar in structure to get_e_rad_fields(), perhaps move it to radiative_feedback_groups.h?
-    std::vector<real_t> bin_lo_eV, bin_hi_eV;
-    for( const std::string& id : configMap.getValue<std::vector<std::string>>("rad", "update", {}) )
-    {
-      size_t pos = id.find(':');
-      std::string uid = (pos == std::string::npos) ? "" : id.substr(pos+1);
-      std::string range = configMap.with_uid(uid).getValue<std::string>("rad", "energy_range");
-
-      // TODO: The delimiter could be a comma instead of a dash. 
-      // Problem with dash is you can't use "1e-1-1e2 eV" for example
-      size_t dash = range.find('-');
-      DYABLO_ASSERT_HOST_RELEASE(dash != std::string::npos,
-        "ParticleUpdate_radiative_feedback_BPASS: energy_range must be `<lo>-<hi> <unit>`, got `" << range << "`");
-      // Apply the unit to the lower bound too
-      std::string hi = range.substr(dash + 1);
-      size_t hi_number_len = 0;
-      std::stod(hi, &hi_number_len);
-      std::string unit = hi.substr(hi_number_len);
-      bin_lo_eV.push_back( Units::parse_unit<Units::Energy>(range.substr(0, dash) + unit).convert_to(Units::eV()) );
-      bin_hi_eV.push_back( Units::parse_unit<Units::Energy>(hi).convert_to(Units::eV()) );
-    }
+    auto [bin_lo_eV, bin_hi_eV] = get_rad_energy_ranges_eV(configMap);
 
     for (int g = 0; g < n_groups; ++g) {
       DYABLO_ASSERT_HOST_RELEASE(
@@ -217,7 +197,7 @@ public:
       const real_t birth_mass = Pdata.at(iPart, IBIRTHMASS);
       const real_t Z = Pdata.at(iPart, IMETAL);
 
-      // --- Bilinear interpolation in (Z, log(age)) ---
+      // Clip metallicity and age to the BPASS grid
       const real_t Z_clip = FMIN(FMAX(Z, metal_grid[0]), metal_grid[N_METALS - 1]);
       const real_t log_age = (age_phys_yr > 0) ? log10(age_phys_yr) : LOG_AGE_MIN;
       const real_t log_age_clip = FMIN(
@@ -236,6 +216,7 @@ public:
       if (ia >= N_AGES - 1) ia = N_AGES - 2;
       const real_t fa = age_idx - ia;
 
+      // --- Bilinear interpolation in (Z, log(age)) ---
       for (int g = 0; g < n_groups_l; ++g) {
         const real_t r00 = photon_rates_l(im,     ia,     g);
         const real_t r01 = photon_rates_l(im,     ia + 1, g);
@@ -269,7 +250,7 @@ private:
   std::string bpass_data_path;
   bool cosmology;
 
-  Kokkos::View<real_t[N_METALS][N_AGES]*> photon_rates;  // [N_METALS][N_AGES][n_groups]
+  Kokkos::View<real_t***> photon_rates;  // [N_METALS][N_AGES][n_groups]
 };
 
 } // namespace dyablo

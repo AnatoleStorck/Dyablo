@@ -109,6 +109,8 @@ configure_file(validate_star_feedback.py validate_star_feedback.py COPYONLY)
 # Star radiative feedback test
 configure_file(test_star_rad_feedback.ini test_star_rad_feedback.ini COPYONLY)
 configure_file(validate_star_rad_feedback.py validate_star_rad_feedback.py COPYONLY)
+configure_file(test_star_rad_feedback_BPASS.ini test_star_rad_feedback_BPASS.ini COPYONLY)
+configure_file(create_mock_BPASS_spectra.py create_mock_BPASS_spectra.py COPYONLY)
 # Dual energy test
 configure_file(test_dual_energy_cold_flow.ini test_dual_energy_cold_flow.ini COPYONLY)
 configure_file(validate_dual_energy.py validate_dual_energy.py COPYONLY)
