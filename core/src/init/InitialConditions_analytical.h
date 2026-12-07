@@ -34,18 +34,22 @@ public:
         ForeachCell& foreach_cell,  
         Timers& timers )
   : analytical_formula(configMap),
-    refine_condition( RefineConditionFactory::make_instance( 
-        "RefineCondition_multiple", // Instanciates and merges every condition listed in amr/markers_kernel
-        configMap,
-        foreach_cell,
-        timers
-      ) ),
     data({
       foreach_cell,
       foreach_cell.get_amr_mesh().get_level_min(),
       foreach_cell.get_amr_mesh().get_level_max()
     })
-  {}
+  {
+    std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
+    // markers_kernel=none : no refinement while building the initial mesh
+    if( !(refine_condition_ids.size() == 1 && refine_condition_ids[0] == "none") )
+      refine_condition = RefineConditionFactory::make_instance(
+        "RefineCondition_multiple", // Instanciates and merges every condition listed in amr/markers_kernel
+        configMap,
+        foreach_cell,
+        timers
+      );
+  }
 
   void init( UserData& U )
   {
