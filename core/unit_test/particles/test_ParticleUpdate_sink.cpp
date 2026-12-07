@@ -779,23 +779,23 @@ void run_accretion_keeps_thermal_state()
 }
 
 // ===========================================================================
-/// RefineCondition_sink on top of a condition that coarsens everything (RefineCondition_mass
-/// with its default thresholds, on gas of density 1) : the octant of a growing sink is
-/// refined to level_max, or kept there; a sink that reached m_target doesn't stop coarsening.
+/// RefineCondition_sink merged (RefineCondition_multiple) with a condition that coarsens everything
+/// (RefineCondition_mass with its default thresholds, on gas of density 1) : the octant of a growing
+/// sink is refined to level_max, or kept there; a sink that reached m_target doesn't stop coarsening.
 void run_refine_condition_sink()
 {
   const pos_t p_coarse = { 16.5*dx, 16.5*dx, 16.5*dx };   // level 2
   const pos_t p_fine = { 0.1, 0.1, 0.1 };                 // in the refined first octant (level 3)
 
-  auto levels_after_adapt = [&]( real_t m_acc )
+  auto levels_after_adapt = [&]( const std::string& markers_kernel, real_t m_acc )
   {
-    SinkTestSetup s( 2, "markers_kernel=RefineCondition_mass\n", true );
+    SinkTestSetup s( 2, "[amr]\nmarkers_kernel=" + markers_kernel + "\n", true );
     ForeachParticle foreach_particle( *s.amr_mesh, *s.configMap );
     init_flow( *s.foreach_cell, *s.U, 1.0, 1e-4, 0, p_coarse, 0, 0 );
     init_sinks( *s.U, foreach_particle, "sinks", { { p_coarse, m_acc, 1 }, { p_fine, m_acc, 2 } }, 1.0 );
 
     Timers timers;
-    auto refine_condition = RefineConditionFactory::make_instance( "RefineCondition_sink", *s.configMap, *s.foreach_cell, timers );
+    auto refine_condition = RefineConditionFactory::make_instance( "RefineCondition_multiple", *s.configMap, *s.foreach_cell, timers );
     ScalarSimulationData scalar_data;
     refine_condition->mark_cells( *s.U, scalar_data );
     s.amr_mesh->adapt();
@@ -803,8 +803,12 @@ void run_refine_condition_sink()
     return std::make_pair( level_at( *s.amr_mesh, p_coarse ), level_at( *s.amr_mesh, p_fine ) );
   };
 
-  EXPECT_EQ( levels_after_adapt( 0.5 ), std::make_pair( 3, 3 ) );   // growing
-  EXPECT_EQ( levels_after_adapt( 1.0 ), std::make_pair( 2, 2 ) );   // reached m_target
+  // Both orders : the first condition initializes the merged markers
+  for( const std::string markers_kernel : { "RefineCondition_mass,RefineCondition_sink", "RefineCondition_sink,RefineCondition_mass" } )
+  {
+    EXPECT_EQ( levels_after_adapt( markers_kernel, 0.5 ), std::make_pair( 3, 3 ) ) << markers_kernel;   // growing
+    EXPECT_EQ( levels_after_adapt( markers_kernel, 1.0 ), std::make_pair( 2, 2 ) ) << markers_kernel;   // reached m_target
+  }
 }
 
 } // namespace dyablo
