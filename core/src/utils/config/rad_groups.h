@@ -68,33 +68,37 @@ constexpr double HC_EV_A = 12398.419;     // h*c [eV * Å]
 
 /**
  * Integrate a spectrum over each radiation group's (g) energy range -> [lo_eV[g], hi_eV[g]].
- * 
- * I assume the spectrum (spec) to be sampled uniformly.
- * 
+ *
+ * The spectrum (spec) is sampled at the increasing points x.
+ *
  * !! spec is per unit x !!
  *    --> pass a photon spectrum (e.g. photons/s/Å) to get photon rates (e.g. photons/s).
  **/
 inline std::vector<double> integrate_spectrum_over_rad_groups(
-  const std::vector<double>& spec, double x_min, double x_max, bool x_is_wavelength,
+  const std::vector<double>& x, const std::vector<double>& spec, bool x_is_wavelength,
   const std::vector<real_t>& lo_eV, const std::vector<real_t>& hi_eV )
 {
   const size_t n = spec.size();
-  DYABLO_ASSERT_HOST_RELEASE(n >= 2 && x_max > x_min,
-    "integrate_spectrum_over_rad_groups: need at least 2 samples and x_max > x_min");
-  const double dx = (x_max - x_min) / (n - 1);
+  DYABLO_ASSERT_HOST_RELEASE(n >= 2 && x.size() == n,
+    "integrate_spectrum_over_rad_groups: need at least 2 samples and one x per sample");
 
-  // integral of spec from x_min to x_min + i*dx
+  // integral of spec from x[0] to x[i]
   std::vector<double> cumul(n, 0.0);
   for( size_t i = 1; i < n; ++i )
-    cumul[i] = cumul[i-1] + 0.5 * (spec[i-1] + spec[i]) * dx;
-
-  // Integral from x_min to x  (clamped to [x_min, x_max])
-  auto integral_to = [&]( double x )
   {
-    double t = std::clamp( (x - x_min) / dx, 0.0, double(n - 1) );
-    size_t i = std::min( size_t(t), n - 2 );
-    double f = t - i;
-    return cumul[i] + f * dx * (spec[i] + 0.5 * f * (spec[i+1] - spec[i]));
+    DYABLO_ASSERT_HOST_RELEASE(x[i] > x[i-1], "integrate_spectrum_over_rad_groups: x must be increasing");
+    cumul[i] = cumul[i-1] + 0.5 * (spec[i-1] + spec[i]) * (x[i] - x[i-1]);
+  }
+
+  // Integral from x[0] to xx  (clamped to [x[0], x[n-1]])
+  auto integral_to = [&]( double xx )
+  {
+    xx = std::clamp( xx, x.front(), x.back() );
+    // Interval [x[i], x[i+1]] holding xx
+    size_t i = std::min( size_t(std::upper_bound(x.begin(), x.end(), xx) - x.begin()), n - 1 ) - 1;
+    double d = xx - x[i];
+    double f = d / (x[i+1] - x[i]);
+    return cumul[i] + d * (spec[i] + 0.5 * f * (spec[i+1] - spec[i])); // trapezoid rule
   };
 
   std::vector<double> res( lo_eV.size() );
@@ -106,6 +110,22 @@ inline std::vector<double> integrate_spectrum_over_rad_groups(
     res[g] = integral_to(b) - integral_to(a);
   }
   return res;
+}
+
+/**
+ * Same as above, for a spectrum sampled uniformly over [x_min, x_max].
+ **/
+inline std::vector<double> integrate_spectrum_over_rad_groups(
+  const std::vector<double>& spec, double x_min, double x_max, bool x_is_wavelength,
+  const std::vector<real_t>& lo_eV, const std::vector<real_t>& hi_eV )
+{
+  const size_t n = spec.size();
+  DYABLO_ASSERT_HOST_RELEASE(n >= 2 && x_max > x_min,
+    "integrate_spectrum_over_rad_groups: need at least 2 samples and x_max > x_min");
+  std::vector<double> x( n );
+  for( size_t i = 0; i < n; ++i )
+    x[i] = x_min + i * (x_max - x_min) / (n - 1);
+  return integrate_spectrum_over_rad_groups( x, spec, x_is_wavelength, lo_eV, hi_eV );
 }
 
 } // namespace dyablo
