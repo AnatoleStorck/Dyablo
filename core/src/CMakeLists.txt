@@ -135,4 +135,10 @@ if (DYABLO_USE_HDF5)
     target_sources( dyablo_plugins PRIVATE ${hdf5_src} )
 endif (DYABLO_USE_HDF5)
 
+# subdirectories for PRISM model
+if (DYABLO_USE_PRISM)
+    add_subdirectory(source_terms/PRISM)
+    target_link_libraries( dyablo_plugins PRIVATE dyablo::PRISM )
+endif()
+
 
