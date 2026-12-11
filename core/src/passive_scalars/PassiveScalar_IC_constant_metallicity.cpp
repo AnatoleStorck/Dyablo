@@ -279,9 +279,9 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     {
         int    atomic_number = -1;
         int    n_ions        = -1;
-        double atomic_mass   = -1.0;
-        double z_solar       = -1.0;
-        double depletion     = 1.0;
+        real_t atomic_mass   = -1.0;
+        real_t z_solar       = -1.0;
+        real_t depletion     =  1.0;
     };
 
     std::map<std::string, Element_Info> elements = {

@@ -97,7 +97,7 @@ public:
     const std::string fname = bpass_data_path + "/reduced_spectra-bin-imf_300.C3K.a+00.5.6to500eV.h5";
     HDF5ViewReader reader(fname);
     auto h_rates = Kokkos::create_mirror_view(photon_rates);
-    std::vector<double> spec(N_WVLS);
+    std::vector<real_t> spec(N_WVLS);
     for (int im = 0; im < N_METALS; ++im) {
       auto data = reader.read_dataset<Kokkos::View<double**, Kokkos::LayoutRight, Kokkos::HostSpace>>(METAL_NAMES[im]);
       DYABLO_ASSERT_HOST_RELEASE(
@@ -111,7 +111,7 @@ public:
         // L_λ [erg/s/Å] -> photon spectrum L_λ λ / hc [photons/s/Å] (per solar mass)
         for (int i = 0; i < N_WVLS; ++i)
           spec[i] = data(i, ia) * (wvl_lo + i) / HC_ERG_A;
-        std::vector<double> rates = integrate_spectrum_over_rad_groups(
+        std::vector<real_t> rates = integrate_spectrum_over_rad_groups(
           spec, wvl_lo, wvl_hi, true, bin_lo_eV, bin_hi_eV);
         for (int g = 0; g < n_groups; ++g)
           h_rates(im, ia, g) = rates[g];

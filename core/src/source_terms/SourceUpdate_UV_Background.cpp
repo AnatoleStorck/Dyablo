@@ -22,9 +22,9 @@ using NumberDensity = decltype( 1/Units::m3() );
 // λ [Å] , J_ν [erg/s/cm²/Hz/sr] at each sampling redshift.
 void parse_fg20_file(
   const std::string& path,
-  std::vector<double>& z_out,
-  std::vector<double>& wvls_out,
-  std::vector<double>& J_out)
+  std::vector<real_t>& z_out,
+  std::vector<real_t>& wvls_out,
+  std::vector<real_t>& J_out)
 {
   std::ifstream f(path);
   DYABLO_ASSERT_HOST_RELEASE(f.is_open(), "UVB: cannot open " << path);
@@ -42,7 +42,7 @@ void parse_fg20_file(
   z_out.resize(n_z);
   wvls_out.resize(n_wvl);
   J_out.resize(n_wvl * n_z);
-  for (double& z : z_out)
+  for (real_t& z : z_out)
     f >> z;
   for (size_t i = 0; i < n_wvl; ++i) {
     f >> wvls_out[i];
@@ -82,8 +82,8 @@ private:
   real_t xmin, xmax, ymin, ymax, zmin, zmax;
   Kokkos::Array<bool, 3> inject_min, inject_max;
 
-  std::vector<double> z_table;  // redshifts    [n_z]
-  std::vector<double> N_table;  // photons/cm^3 [n_z][n_groups]
+  std::vector<real_t> z_table;  // redshifts    [n_z]
+  std::vector<real_t> N_table;  // photons/cm^3 [n_z][n_groups]
 
   real_t per_cm3_in_code;
 
@@ -93,7 +93,7 @@ private:
     Kokkos::Array<real_t, MAX_UVB_GROUPS> Ng {};
     const size_t n_z = z_table.size();
     size_t i0 = 0, i1 = 0;
-    double f = 0.0;
+    real_t f = 0.0;
     if (z <= z_table.front())
       i0 = i1 = 0;
     else if (z >= z_table.back())
@@ -144,7 +144,7 @@ public:
 
     const real_t c_rad = configMap.getValue_in_code_unit<Units::Velocity>("rad", "c_rad", "speedoflight");
     const real_t c_frac = (c_rad * code_velocity).convert_to(Units::SPEEDOFLIGHT());
-    const double c_rad_cgs = (c_rad * code_velocity).convert_to(Units::cm_per_s());
+    const real_t c_rad_cgs = (c_rad * code_velocity).convert_to(Units::cm_per_s());
 
     real_t boost = configMap.getValue<real_t>("rad", "uvb_boost", 1.0);
 
@@ -171,7 +171,7 @@ public:
 
     // Load the spectrum and integrate each group band at each redshift
     std::string uvb_file = configMap.getValue<std::string>("rad", "uvb_spectrum_file");
-    std::vector<double> wvls, Jtab;
+    std::vector<real_t> wvls, Jtab;
 
     parse_fg20_file(uvb_file, z_table, wvls, Jtab);
     const size_t n_z   = z_table.size();
@@ -186,13 +186,13 @@ public:
                     : std::min<real_t>(bin_hi_eV[g], 13.6);
 
     N_table.assign(n_z * n_groups, 0.0);
-    std::vector<double> spec(n_wvl);
-    const double prefactor = boost * 4.0 * M_PI / c_rad_cgs;
+    std::vector<real_t> spec(n_wvl);
+    const real_t prefactor = boost * 4.0 * M_PI / c_rad_cgs;
     for (size_t iz = 0; iz < n_z; ++iz) {
       // J_ν/(hλ) [photons/s/cm²/sr/Å]: its integral over λ is ∫ J_ν/(hν) dν
       for (size_t i = 0; i < n_wvl; ++i)
         spec[i] = Jtab[i * n_z + iz] / (H_ERG_S * wvls[i]);
-      std::vector<double> photon_flux = integrate_spectrum_over_rad_groups(
+      std::vector<real_t> photon_flux = integrate_spectrum_over_rad_groups(
         wvls, spec, true, bin_lo_eV, E_hi_eff); // <- note uses the effective upper bound
       for (int g = 0; g < n_groups; ++g)
         N_table[iz * n_groups + g] = prefactor * photon_flux[g];
@@ -272,8 +272,7 @@ public:
       // only top up, don't remove locally-produced photons
       for (int g = 0; g < n_groups; ++g) {
         if (Ng[g] <= 0.0) continue; // z >= 10, or an ionizing group with uvb_sub_ionizing_only
-        if (Uout.at(iCell, g) < Ng[g])
-          Uout.at(iCell, g) = Ng[g];
+        Uout.at(iCell, g) = FMAX(Ng[g], Uout.at(iCell, g));
       }
     });
 
