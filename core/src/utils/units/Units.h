@@ -265,6 +265,7 @@ DEFINE_UNIT( atomic_mass_unit, Dalton() );
 DEFINE_UNIT( amu        , Dalton() );
 DEFINE_UNIT( electronvolt, 1.602176634e-19 * Joule() );
 DEFINE_UNIT( eV         , electronvolt() );
+DEFINE_UNIT( angstrom   , 1e-10 * meter() );
 
 // Convenient multiples
 DEFINE_UNIT( m2         , m() * m() );
@@ -288,6 +289,7 @@ DEFINE_UNIT( H0         , 70.3 * km() / s() / Mpc() );
 DEFINE_UNIT( XH         , 0.76 * one() ); // Hydrogen Mass fraction
 DEFINE_UNIT( YHE        , 0.24 * one() ); // Helium Mass fraction
 DEFINE_UNIT( yHE        , (YHE()/(1.-YHE())/MHE_OVER_MH()) ); // Helium number fraction
+DEFINE_UNIT( HPLANK     , 6.62607015e-27 * erg() * s() );
 
 using Time          = Unit<1>;
 using Length        = Unit<0,1>;
@@ -305,6 +307,7 @@ using Density       = decltype( kg()/m3() );
 using Energy        = decltype( J() );
 using EnergyDensity = decltype( J()/m3() );
 using Pressure      = decltype( Pa() );
+using NumberDensity = decltype( 1/m3() );
 
 
 class UnitSystem

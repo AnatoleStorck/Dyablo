@@ -9,13 +9,10 @@ namespace dyablo {
 namespace {
 
 // Planck constant, to convert the tabulated spectrum to photon densities.
-// TODO: switch to using the units system at some point
-constexpr double H_ERG_S = 6.62607015e-27;  // [erg * s]
+constexpr double H_ERG_S = Units::HPLANK().convert_to(Units::erg() * Units::s());
 
 // Capacity of the per-group array passed by value to the device kernel.
 constexpr int MAX_UVB_GROUPS = 8;
-
-using NumberDensity = decltype( 1/Units::m3() );
 
 // Parse the FG20 UVB spectrum file fg20_spec_lambda.dat
 // (Faucher-Giguère+20, https://galaxies.northwestern.edu/uvb)
@@ -229,7 +226,7 @@ public:
     // Background densities in supercomoving code units
     Kokkos::Array<real_t, MAX_UVB_GROUPS> Ng = interp_Ng(z);
     for (int g = 0; g < n_groups; ++g)
-      Ng[g] = Units::physical_to_supercomoving<NumberDensity>(Ng[g] * per_cm3_in_code, aexp);
+      Ng[g] = Units::physical_to_supercomoving<Units::NumberDensity>(Ng[g] * per_cm3_in_code, aexp);
 
 
     std::vector<UserData::FieldAccessor_FieldInfo> Uout_infos;
