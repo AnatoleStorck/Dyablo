@@ -214,12 +214,12 @@ public:
       });
 
       {
-        uint refined_count_loc = 0;
-        Kokkos::parallel_reduce("count refined cells", mesh.getNumOctants(), KOKKOS_LAMBDA(const int i, uint& sum) {
+        uint32_t refined_count_loc = 0;
+        Kokkos::parallel_reduce("count refined cells", mesh.getNumOctants(), KOKKOS_LAMBDA(const int i, uint32_t& sum) {
           sum += markers(i);
         }, refined_count_loc);
 
-        uint refined_count_all;
+        uint32_t refined_count_all;
 
         comm.MPI_Allreduce(&refined_count_loc, &refined_count_all, 1, MpiComm::MPI_Op_t::SUM);
 
