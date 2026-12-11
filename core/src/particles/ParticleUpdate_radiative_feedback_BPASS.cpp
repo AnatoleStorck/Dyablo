@@ -14,7 +14,7 @@ namespace dyablo {
 namespace {
 
 // Physical constants used to convert spectra to photon rates
-constexpr real_t HC_ERG_A = (Units::HPLANK() * Units::SPEEDOFLIGHT()).convert_to(Units::erg() * Units::angstrom());
+constexpr real_t HC_ERG_A = (Units::HPLANCK() * Units::SPEEDOFLIGHT()).convert_to(Units::erg() * Units::angstrom());
 
 // Energy range covered by the reduced BPASS spectra produced by
 // BPASS_reduction.py. Bin edges given in the .ini file must lie inside

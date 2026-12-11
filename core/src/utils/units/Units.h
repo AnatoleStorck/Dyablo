@@ -289,7 +289,7 @@ DEFINE_UNIT( H0         , 70.3 * km() / s() / Mpc() );
 DEFINE_UNIT( XH         , 0.76 * one() ); // Hydrogen Mass fraction
 DEFINE_UNIT( YHE        , 0.24 * one() ); // Helium Mass fraction
 DEFINE_UNIT( yHE        , (YHE()/(1.-YHE())/MHE_OVER_MH()) ); // Helium number fraction
-DEFINE_UNIT( HPLANK     , 6.62607015e-27 * erg() * s() );
+DEFINE_UNIT( HPLANCK    , 6.62607015e-27 * erg() * s() );
 
 using Time          = Unit<1>;
 using Length        = Unit<0,1>;

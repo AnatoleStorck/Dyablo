@@ -9,7 +9,7 @@ namespace dyablo {
 namespace {
 
 // Planck constant, to convert the tabulated spectrum to photon densities.
-constexpr double H_ERG_S = Units::HPLANK().convert_to(Units::erg() * Units::s());
+constexpr double H_ERG_S = Units::HPLANCK().convert_to(Units::erg() * Units::s());
 
 // Capacity of the per-group array passed by value to the device kernel.
 constexpr int MAX_UVB_GROUPS = 8;

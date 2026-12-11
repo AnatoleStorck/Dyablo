@@ -63,7 +63,7 @@ inline std::pair<std::vector<real_t>, std::vector<real_t>> get_rad_energy_ranges
   return {lo_eV, hi_eV};
 }
 
-constexpr real_t HC_EV_A = (Units::HPLANK() * Units::SPEEDOFLIGHT()).convert_to(Units::eV() * Units::angstrom());
+constexpr real_t HC_EV_A = (Units::HPLANCK() * Units::SPEEDOFLIGHT()).convert_to(Units::eV() * Units::angstrom());
 
 /**
  * Integrate a spectrum over each radiation group's (g) energy range -> [lo_eV[g], hi_eV[g]].
