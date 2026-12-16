@@ -30,8 +30,12 @@ public:
 
   ~ParticleUpdate_CIC_move() {}
 
-  void update( UserData& U, ScalarSimulationData& scalar_data) 
+  void update( UserData& U, ScalarSimulationData& scalar_data)
   {
+    // Arrays created during the run (e.g. stars)
+    // have nothing to move until they exist
+    if( !U.has_ParticleArray( particle_array_name ) )
+      return;
     if( foreach_cell.getDim() == 2 )
       update_aux<2>(U, scalar_data);
     else
@@ -90,6 +94,9 @@ public:
       auto apply_g_contrib = [&]( const ForeachCell::CellIndex::offset_t& offset )
       {
         ForeachCell::CellIndex iCell_neighbor = iCell.getNeighbor(offset, search_neighbor);
+        // Outside a non-periodic domain -> use the particle's cell (zero gradient)
+        if( iCell_neighbor.is_boundary() )
+          iCell_neighbor = iCell;
         real_t cx = (offset[IX]==0)?v_in[IX]:v_out[IX];
         real_t cy = (offset[IY]==0)?v_in[IY]:v_out[IY];
         real_t cz = (offset[IZ]==0)?v_in[IZ]:v_out[IZ];

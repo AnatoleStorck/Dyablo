@@ -97,6 +97,11 @@ R"xml(
   }
 };
 
+std::string get_unit_string( ConfigMap& configMap, const std::string& name )
+{
+  return configMap.hasValue("units", name) ? configMap.getValue<std::string>("units", name) : "";
+}
+
 }
 
 struct UnitDef_t {
@@ -125,10 +130,10 @@ public:
     output_real_type(configMap.getValue<OutputRealType>("output", "output_real_type", OT_FLOAT)),
     use_units(configMap.getValue<bool>("ini", "convert_units", false)),
     units({
-      .mass    = configMap.getValue<std::string>("units", "mass", ""),
-      .density = configMap.getValue<std::string>("units", "density", ""),
-      .length  = configMap.getValue<std::string>("units", "length", ""),
-      .time    = configMap.getValue<std::string>("units", "time", "")
+      .mass    = get_unit_string(configMap, "mass"),
+      .density = get_unit_string(configMap, "density"),
+      .length  = get_unit_string(configMap, "length"),
+      .time    = get_unit_string(configMap, "time")
     })
   {
     {

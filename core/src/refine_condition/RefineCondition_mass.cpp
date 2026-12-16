@@ -63,37 +63,37 @@ public:
                         Timers& timers )
   : RefineCondition_helper( configMap, foreach_cell, timers )
   {
-    std::string particle_update_density_id = configMap.getValue<std::string>("particles", "update_density", "none");
-    particle_update_density = ParticleUpdateFactory::make_instance( particle_update_density_id,
-      configMap,
-      foreach_cell,
-      timers
-    );
+    // std::string particle_update_density_id = configMap.getValue<std::string>("particles", "update_density", "none");
+    // particle_update_density = ParticleUpdateFactory::make_instance( particle_update_density_id,
+    //   configMap,
+    //   foreach_cell,
+    //   timers
+    // );
   }
 
   void mark_cells( UserData& U, ScalarSimulationData& scalar_data )
   {
     std::string field_name = "rho";
-    if (particle_update_density) {
-      if (!U.has_field("rho_g"))
-        U.new_fields({"rho_g"});
-      enum VarIndex_density { IRho, IRhoG };
-      auto Urho = U.getAccessor({{"rho", IRho}, {"rho_g", IRhoG}});
-      foreach_cell.foreach_cell("RefineCondition_mass::copy_gas_density", U.getShape(),
-        KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
-      {
-        Urho.at(iCell, IRhoG) = Urho.at(iCell, IRho);
-      });
-      particle_update_density->update( U, scalar_data );
-      field_name = "rho_g";
-    }
+    // if (particle_update_density) {
+    //   if (!U.has_field("rho_g"))
+    //     U.new_fields({"rho_g"});
+    //   enum VarIndex_density { IRho, IRhoG };
+    //   auto Urho = U.getAccessor({{"rho", IRho}, {"rho_g", IRhoG}});
+    //   foreach_cell.foreach_cell("RefineCondition_mass::copy_gas_density", U.getShape(),
+    //     KOKKOS_LAMBDA(const ForeachCell::CellIndex& iCell)
+    //   {
+    //     Urho.at(iCell, IRhoG) = Urho.at(iCell, IRho);
+    //   });
+    //   particle_update_density->update( U, scalar_data );
+    //   field_name = "rho_g";
+    // }
 
     refineCondition_formula_params.rho_field_name = field_name;
 
     RefineCondition_helper::mark_cells(U, scalar_data);
 
-    if (particle_update_density)
-      U.delete_field( field_name );
+    // if (particle_update_density)
+    //   U.delete_field( field_name );
   }
 
 };

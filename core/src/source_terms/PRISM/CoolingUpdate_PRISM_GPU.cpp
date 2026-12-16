@@ -916,19 +916,23 @@ public:
           for (int d = 0; d < 3; ++d) {
             cs.F_PHOT[g][d] = Uin_rt.at(iCell, index + d + 1) * code2phot_flux;
           }
+          cs.N_PHOT0[g] = cs.N_PHOT[g];
           if (rt_smooth) {
-            // The subcycle sweeps between the pre- and post-transport values
             const double N_old = Uin_rt_old.at(iCell, index) * code2phot_cc;
             cs.N_PHOT0[g] = fmax(N_old, cs.N_PHOT[g]);
-            cs.dNpdt[g] = (cs.N_PHOT[g] - N_old) / dt_s;
-            cs.N_PHOT[g] = N_old;
-            for (int d = 0; d < 3; ++d) {
-              const double F_old = Uin_rt_old.at(iCell, index + d + 1) * code2phot_flux;
-              cs.dFpdt[g][d] = (cs.F_PHOT[g][d] - F_old) / dt_s;
-              cs.F_PHOT[g][d] = F_old;
+            // Only a gain is smoothed : the subcycle sweeps from the pre- to the post-transport values.
+            // After a loss, the group starts from its post-transport values (dNpdt = dFpdt = 0) : the
+            // photons that left the cell are already in its neighbors, so sweeping down from N_old would
+            // let the gas absorb them a second time and drive the photon density negative.
+            if (cs.N_PHOT[g] > N_old) {
+              cs.dNpdt[g] = (cs.N_PHOT[g] - N_old) / dt_s;
+              cs.N_PHOT[g] = N_old;
+              for (int d = 0; d < 3; ++d) {
+                const double F_old = Uin_rt_old.at(iCell, index + d + 1) * code2phot_flux;
+                cs.dFpdt[g][d] = (cs.F_PHOT[g][d] - F_old) / dt_s;
+                cs.F_PHOT[g][d] = F_old;
+              }
             }
-          } else {
-            cs.N_PHOT0[g] = cs.N_PHOT[g];
           }
         }
         cs.N_phot_new = {};

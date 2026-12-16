@@ -234,6 +234,13 @@ public:
       Uout_infos.push_back({e_rad_fields[g] + "_next", g});
     auto Uout = U.getAccessor(Uout_infos);
 
+    std::vector<UserData::FieldAccessor_FieldInfo> Urho_infos;
+    Urho_infos.push_back({"rho", 0});
+    auto Urho = U.getAccessor(Urho_infos);
+
+    real_t n_ss = Units::physical_to_supercomoving<Units::Density>(
+      (1e-2 * Units::PROTON_MASS()/Units::cm3()).convert_to(Units::code_units().getUnit<Units::Density>()), aexp);
+
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
     const int ndim = foreach_cell.getDim();
@@ -264,6 +271,8 @@ public:
                   || (inject_max[IZ] && pos[IZ] > zmax - size[IZ]);
 
       if (!bdy && !do_fill) return;
+
+      if (Urho.at(iCell, 0) > n_ss) return;
 
       // The implementation:
       // only top up, don't remove locally-produced photons
