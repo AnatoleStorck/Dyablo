@@ -596,7 +596,7 @@ public:
   {
     // If we have overriden sections, return the first `getValue`
     if (!suffix_section.empty()) {
-      std::cout << "Trying to get " << section << ":" << suffix_section << "/" << name << std::endl;
+      // std::cout << "Trying to get " << section << ":" << suffix_section << "/" << name << std::endl;
       if (root->hasValue( section + ":" + suffix_section, name ))
         return root->getValue<T>( section + ":" + suffix_section, name );
     }

@@ -239,7 +239,7 @@ public:
     auto Urho = U.getAccessor(Urho_infos);
 
     real_t n_ss = Units::physical_to_supercomoving<Units::Density>(
-      (1e-2 * Units::PROTON_MASS()/Units::cm3()).convert_to(Units::code_units().getUnit<Units::Density>()), aexp);
+      (1e-3 * Units::PROTON_MASS()/Units::cm3()).convert_to(Units::code_units().getUnit<Units::Density>()), aexp);
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 

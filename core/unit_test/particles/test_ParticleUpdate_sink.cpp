@@ -293,13 +293,13 @@ std::vector<SinkRow> gather_sinks( UserData& U, ForeachParticle& foreach_particl
   return rows;
 }
 
-/// Run one update of plugin `name` (built from `configMap`) at time 0, dt = 1e-3
-void run_plugin( const std::string& name, ConfigMap& configMap, ForeachCell& foreach_cell, UserData& U )
+/// Run one update of plugin `name` (built from `configMap`) at time `time`, dt = 1e-3
+void run_plugin( const std::string& name, ConfigMap& configMap, ForeachCell& foreach_cell, UserData& U, real_t time = 0 )
 {
   Timers timers;
   auto plugin = ParticleUpdateFactory::make_instance( name, configMap, foreach_cell, timers );
   ScalarSimulationData scalar_data;
-  scalar_data.set<real_t>( "time", 0.0 );
+  scalar_data.set<real_t>( "time", time );
   scalar_data.set<real_t>( "dt", 1e-3 );
   scalar_data.set<int>( "iter", 0 );
   plugin->update( U, scalar_data );
@@ -811,6 +811,129 @@ void run_refine_condition_sink()
   }
 }
 
+/// Sinks holding m_target become stars, added to the existing ones with new ids.
+/// Growing sinks are left untouched.
+void run_transmutation()
+{
+  const real_t time = 2.5, m_target = 1.0, id_old_star = 7;
+  const pos_t old_star_pos = { 20.5*dx, 20.5*dx, 20.5*dx };
+  const std::vector<SinkInit> init = {
+    { {  4.5*dx,  4.5*dx,  4.5*dx }, 0.5,      1, { 1, 2, 3 } },    // growing
+    { { 28.5*dx,  4.5*dx,  4.5*dx }, 1.0,      2, { 4, 5, 6 } },    // full
+    { {  4.5*dx, 28.5*dx, 28.5*dx }, 0.999,    3, { 7, 8, 9 } },    // growing
+    { { 28.5*dx, 28.5*dx, 28.5*dx }, 1 - 1e-7, 4, { -1, -2, -3 } }  // full (within the 1e-6 tolerance)
+  };
+  const std::vector<SinkInit> full = { init[1], init[3] };
+
+  SinkTestSetup s( 2 );
+  UserData& U = *s.U;
+  ForeachCell& foreach_cell = *s.foreach_cell;
+  ForeachParticle foreach_particle( *s.amr_mesh, *s.configMap );
+  const MpiComm& comm = GlobalMpiSession::get_comm_world();
+
+  // Gas of metallicity Z = 0.01*(1+x)
+  init_flow( foreach_cell, U, 4.0, 1e-4, 0, { 0.5, 0.5, 0.5 }, 0, 0 );
+  U.new_fields( {"metallicity"} );
+  {
+    auto Uin = U.getAccessor( { {"rho", 0}, {"metallicity", 1} } );
+    ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
+    foreach_cell.foreach_cell( "init_metallicity", Uin.getShape(),
+      CELL_LAMBDA( const ForeachCell::CellIndex& iCell )
+    {
+      Uin.at(iCell, 1) = Uin.at(iCell, 0) * 0.01 * ( 1 + cells.getCellCenter(iCell)[IX] );
+    });
+  }
+
+  init_sinks( U, foreach_particle, "sinks", init, m_target );
+  const std::vector<SinkRow> sinks_0 = gather_sinks( U, foreach_particle, "sinks" );
+  ASSERT_EQ( sinks_0.size(), 4u );
+
+  // One existing star, with an attribute that the plugin doesn't know
+  U.new_ParticleArray( "stars", comm.MPI_Comm_rank() == 0 ? 1 : 0 );
+  for( const char* attr : { "mass", "birth_mass", "vx", "vy", "vz", "birth_time", "id", "metallicity", "other" } )
+    U.new_ParticleAttribute( "stars", attr );
+  {
+    auto Ppos = U.getParticleArray( "stars" );
+    auto Pdata = U.getParticleAccessor( "stars", { {"id",0}, {"other",1} } );
+    foreach_particle.foreach_particle( "init_star", Ppos, PARTICLE_LAMBDA( ParticleData::ParticleIndex iPart )
+    {
+      for( ComponentIndex3D d : { IX, IY, IZ } )
+        Ppos.pos(iPart, d) = old_star_pos[d];
+      Pdata.at(iPart, 0) = id_old_star;
+      Pdata.at(iPart, 1) = 42;
+    });
+  }
+  U.distributeParticles( "stars" );
+
+  run_plugin( "ParticleUpdate_sink_transmutation", *s.configMap, foreach_cell, U, time );
+  EXPECT_FALSE( U.has_ParticleArray( "transmuted_sinks" ) );
+
+  // The growing sinks keep all their attributes
+  const std::vector<SinkRow> sinks_1 = gather_sinks( U, foreach_particle, "sinks" );
+  ASSERT_EQ( sinks_1.size(), 2u );
+  EXPECT_EQ( sinks_1[0], sinks_0[0] );
+  EXPECT_EQ( sinks_1[1], sinks_0[2] );
+
+  // Check the stars of this rank
+  auto check_stars = [&]()
+  {
+    enum { SX, SY, SZ, SVX, SVY, SVZ, SMASS, SBIRTH_MASS, SBIRTH_TIME, SID, SMETAL, SOTHER, NSTAR };
+    auto Ppos = U.getParticleArray( "stars" );
+    auto Pdata = U.getParticleAccessor( "stars", { {"vx",SVX}, {"vy",SVY}, {"vz",SVZ}, {"mass",SMASS}, {"birth_mass",SBIRTH_MASS},
+      {"birth_time",SBIRTH_TIME}, {"id",SID}, {"metallicity",SMETAL}, {"other",SOTHER} } );
+    const int n_loc = Ppos.getNumParticles();
+    Kokkos::View<real_t**> pack( "star_pack", n_loc, (int)NSTAR );
+    foreach_particle.foreach_particle( "star_pack", Ppos, PARTICLE_LAMBDA( ParticleData::ParticleIndex iPart )
+    {
+      for( ComponentIndex3D d : { IX, IY, IZ } )
+        pack(iPart, d) = Ppos.pos(iPart, d);
+      for( int c = SVX ; c < NSTAR ; c++ )
+        pack(iPart, c) = Pdata.at(iPart, c);
+    });
+    auto stars = Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), pack );
+
+    int n_new_loc = 0;
+    real_t id_sum_loc = 0;
+    for( int i=0; i<n_loc; i++ )
+    {
+      id_sum_loc += stars(i, SID);
+      if( stars(i, SID) == id_old_star )
+      {
+        EXPECT_EQ( stars(i, SX), old_star_pos[IX] );
+        EXPECT_EQ( stars(i, SOTHER), 42.0 );
+        continue;
+      }
+      n_new_loc++;
+      EXPECT_TRUE( stars(i, SID) == id_old_star+1 || stars(i, SID) == id_old_star+2 ) << stars(i, SID);
+      const SinkInit& sink = ( stars(i, SY) == full[0].pos[IY] ) ? full[0] : full[1];
+      for( int d=0; d<3; d++ )
+      {
+        EXPECT_EQ( stars(i, SX+d), sink.pos[d] );
+        EXPECT_EQ( stars(i, SVX+d), sink.v[d] );
+      }
+      EXPECT_EQ( stars(i, SMASS), sink.m_acc );
+      EXPECT_EQ( stars(i, SBIRTH_MASS), sink.m_acc );
+      EXPECT_EQ( stars(i, SBIRTH_TIME), time );
+      EXPECT_NEAR( stars(i, SMETAL), 0.01*(1 + sink.pos[IX]), 1e-15 );
+      EXPECT_EQ( stars(i, SOTHER), 0.0 );
+    }
+    int n_tot = 0, n_new = 0;
+    real_t id_sum = 0;
+    comm.MPI_Allreduce( &n_loc, &n_tot, 1, MpiComm::MPI_Op_t::SUM );
+    comm.MPI_Allreduce( &n_new_loc, &n_new, 1, MpiComm::MPI_Op_t::SUM );
+    comm.MPI_Allreduce( &id_sum_loc, &id_sum, 1, MpiComm::MPI_Op_t::SUM );
+    EXPECT_EQ( n_tot, 3 );
+    EXPECT_EQ( n_new, 2 );
+    EXPECT_EQ( id_sum, 3*id_old_star + 3 );   // the new ids are distinct
+  };
+  check_stars();
+
+  // Nothing left to do
+  run_plugin( "ParticleUpdate_sink_transmutation", *s.configMap, foreach_cell, U, 2*time );
+  EXPECT_EQ( gather_sinks( U, foreach_particle, "sinks" ), sinks_1 );
+  check_stars();
+}
+
 } // namespace dyablo
 
 // gtest TEST bodies are private member functions, and nvcc forbids extended
@@ -831,3 +954,4 @@ TEST(Test_ParticleUpdate_sink, accretion_stops_at_target) { dyablo::run_accretio
 TEST(Test_ParticleUpdate_sink, accretion_angular_momentum) { dyablo::run_accretion_angular_momentum(); }
 TEST(Test_ParticleUpdate_sink, accretion_thermal_state)  { dyablo::run_accretion_keeps_thermal_state(); }
 TEST(Test_ParticleUpdate_sink, refine_condition)         { dyablo::run_refine_condition_sink(); }
+TEST(Test_ParticleUpdate_sink, transmutation)            { dyablo::run_transmutation(); }

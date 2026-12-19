@@ -342,9 +342,9 @@ public:
     }
     int n_coarse_glob = 0;
     comm.MPI_Allreduce( &n_coarse, &n_coarse_glob, 1, MpiComm::MPI_Op_t::SUM );
-    if( n_coarse_glob > 0 && comm.MPI_Comm_rank() == 0 )
-      std::cout << "WARNING : " << n_coarse_glob << " growing sink(s) sit in cells coarser than level_max"
-                   " and don't accrete until refined (add RefineCondition_sink to [amr] markers_kernel)" << std::endl;
+    // if( n_coarse_glob > 0 && comm.MPI_Comm_rank() == 0 )
+    //   std::cout << "WARNING : " << n_coarse_glob << " growing sink(s) sit in cells coarser than level_max"
+    //                " and don't accrete until refined (add RefineCondition_sink to [amr] markers_kernel)" << std::endl;
 
     // P2
     // ---------------------------------------------------------------
