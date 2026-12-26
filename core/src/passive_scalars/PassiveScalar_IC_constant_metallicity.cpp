@@ -1,4 +1,5 @@
 #include "init/InitialConditions_base.h"
+#include "passive_scalars/ion_network.h"
 #include "passive_scalars/passive_scalar_type.h"
 #include "user_data/FieldAccessor.h"
 #include "utils/units/Units.h"
@@ -15,50 +16,8 @@
 
 namespace dyablo{
 
-namespace {
-  // Parse "fH_I" -> element="H", state=0 (Roman I = neutral = first data column)
-  // Also accepts "H_I" without leading 'f'.
-  //
-  // Special case: molecular hydrogen "fH2" (or "H2") carries no Roman-numeral
-  // ionization state. It is stored as the third column (index 2) of the hydrogen
-  // CIE table, after H_I (neutral, col 0) and H_II (ionized, col 1).
-  void parse_ion_name( const std::string& ion, std::string& element, int& state ) {
-    size_t start = 0;
-    if( !ion.empty() && ion[0] == 'f' ) start = 1;
-
-    // Molecular hydrogen: no underscore, maps to the third hydrogen column.
-    if( ion.compare(start, std::string::npos, "H2") == 0 ) {
-      element = "H";
-      state   = 2;
-      return;
-    }
-
-    size_t us = ion.find('_', start);
-    DYABLO_ASSERT_HOST_RELEASE( us != std::string::npos, "PassiveScalar_IC_constant_metallicity: malformed ion name '" << ion << "' (expected f<Elem>_<Roman>)" );
-    element = ion.substr(start, us - start);
-    std::string roman = ion.substr(us + 1);
-
-    auto value = [](char c) {
-      switch(c) {
-        case 'I': return 1;
-        case 'V': return 5;
-        case 'X': return 10;
-        default:  return 0;
-      }
-    };
-    int total = 0;
-    for( size_t i = 0; i < roman.size(); ++i ) {
-      int v = value(roman[i]);
-      DYABLO_ASSERT_HOST_RELEASE( v > 0, "PassiveScalar_IC_constant_metallicity: bad Roman numeral in ion '" << ion << "'" );
-      if( i + 1 < roman.size() && v < value(roman[i+1]) ) total -= v;
-      else total += v;
-    }
-    state = total - 1; // Roman I (neutral) -> first data column (state 0), II -> state 1, ...
-  }
-}
-
 /**
- * Writes one field per ion of constant_metallicity/ions (e.g. fO_I, fO_II, ...) and nCO (only if
+ * Writes one field per ion of constant_metallicity/ions (e.g. fO_I, fO_II, ...) and fCO (only if
  * listed in run/passive_scalars_names), creating them if needed.
  *
  * f<Elem>_<ion> is the mass fraction of that ion with respect to the total gas mass :
@@ -68,6 +27,7 @@ namespace {
  * by Z_over_Zsun, sum over the elements of constant_metallicity/ions so that the element mass fractions sum to 1).
  * Like all passive scalars, the field is stored conserved (rho * f_ion, i.e. the ion mass density), so that
  * rho_elem = sum of the f<Elem>_* fields and f_ion = field / rho.
+ * fCO is the CO mass density, stored the same way. It starts negligible: all the C and O are in the ions.
  *
  * Reads the hydro fields : must be listed after the hydro initial conditions in run/initial_conditions.
  */
@@ -222,7 +182,7 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
   void init( UserData &U ) {
 
     // All output fields go in a single accessor with a dynamic field count (there can be
-    // more ions than DEFAULT_MAX_FIELD_COUNT) : ions in [0, iCO), then nCO
+    // more ions than DEFAULT_MAX_FIELD_COUNT) : ions in [0, iCO), then fCO
     std::vector<UserData::FieldAccessor::FieldInfo> out_fields_info;
     for( const std::string& ion : ions ) {
         // add the mass fraction field for the ion
@@ -232,20 +192,20 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
         out_fields_info.push_back({field, ivar});
     }
 
-    // if nCO in passive_scalar_names, add the nCO field
+    // if fCO in passive_scalar_names, add the fCO field
     bool CO_exists = false;
-    if( std::find(passive_scalar_names.begin(), passive_scalar_names.end(), "nCO") != passive_scalar_names.end() )
+    if( std::find(passive_scalar_names.begin(), passive_scalar_names.end(), "fCO") != passive_scalar_names.end() )
       CO_exists = true;
 
     if( CO_exists ) {
-      std::string field = "nCO";
+      std::string field = "fCO";
 
       VarIndex ivar = out_fields_info.size();
       out_fields_info.push_back({field, ivar});
     }
 
     DYABLO_ASSERT_HOST_RELEASE( !out_fields_info.empty(),
-      "PassiveScalar_IC_constant_metallicity: nothing to initialize (constant_metallicity/ions is empty and nCO is not in run/passive_scalars_names)" );
+      "PassiveScalar_IC_constant_metallicity: nothing to initialize (constant_metallicity/ions is empty and fCO is not in run/passive_scalars_names)" );
 
     std::set<std::string> missing_fields;
     for( const auto& info : out_fields_info )
@@ -382,7 +342,7 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
         }
 
         if ( CO_exists ) {
-          Uout.at(iCell_U, iCO) = 1e-20; // some small number whatever
+          Uout.at(iCell_U, iCO) = rho * 1e-20; // some small number whatever
         }
 
         // Do the ion mass fractions

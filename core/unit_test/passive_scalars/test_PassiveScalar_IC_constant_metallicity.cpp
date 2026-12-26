@@ -325,7 +325,7 @@ TEST( Test_PassiveScalar_IC_constant_metallicity, cie_initialization )
   const IonFieldErrors errors = setup.ion_field_errors( ions );
   EXPECT_LT( errors.mass_fraction, tolerance );
   EXPECT_LT( errors.sum, tolerance );
-  EXPECT_FALSE( setup.U.has_field<passive_scalar_t>("nCO") ); // not in run/passive_scalars_names
+  EXPECT_FALSE( setup.U.has_field<passive_scalar_t>("fCO") ); // not in run/passive_scalars_names
 }
 
 TEST( Test_PassiveScalar_IC_constant_metallicity, ion_fracs )
@@ -345,13 +345,13 @@ TEST( Test_PassiveScalar_IC_constant_metallicity, ion_fracs )
                    + ions_line(ions)
                    + ion_fracs_line(ions)
                    + "[run]\n"
-                     "passive_scalars_names=nCO\n" );
+                     "passive_scalars_names=fCO\n" );
   setup.run_ic();
 
   const IonFieldErrors errors = setup.ion_field_errors( ions );
   EXPECT_LT( errors.mass_fraction, tolerance );
   EXPECT_LT( errors.sum, tolerance );
-  EXPECT_TRUE( setup.U.has_field<passive_scalar_t>("nCO") ); // listed in run/passive_scalars_names
+  EXPECT_TRUE( setup.U.has_field<passive_scalar_t>("fCO") ); // listed in run/passive_scalars_names
 }
 
 TEST( Test_PassiveScalar_IC_constant_metallicity, invalid_inputs )

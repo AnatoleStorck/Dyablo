@@ -3,8 +3,8 @@
 #include "hyperbolic/policy/HyperbolicPolicy_Hydro.h"
 #include "utils/units/Units.h"
 #include "utils/config/rad_groups.h"
-#include "PRISM_ion_network.h"
 #include "passive_scalars/passive_scalar_type.h"
+#include "passive_scalars/ion_network.h"
 #include <Kokkos_Sort.hpp>
 
 #if defined(__APPLE__)
@@ -101,7 +101,7 @@ public:
     rt_smooth          = configMap.getValue<bool>("cooling", "rt_smooth", false);
     include_HM12_UVB   = configMap.getValue<bool>("cooling", "include_HM12_UVB", true);
     UV_background_G0   = configMap.getValue<real_t>("cooling", "UV_background_G0", 0.0070977);
-    PRISM::parse_ion_network(
+    parse_ion_network(
       ions, include_H2,
       this->ions2passive, this->nions_and_molecules, this->passive_fields
     );
@@ -159,11 +159,12 @@ public:
     auto Uin_passive = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( passive_in );
     auto Uout_passive = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( passive_out );
 
-    // CO
+    // CO mass density : the mass of the C and O atoms that the solver moves from the ions
+    // to CO, so that the sum of the ions and CO is conserved
     std::vector<UserData::FieldAccessor::FieldInfo> CO_in;
     std::vector<UserData::FieldAccessor::FieldInfo> CO_out;
     if (include_CO) {
-      std::string field_name = "nCO_next";
+      std::string field_name = "fCO_next";
       CO_in.push_back({field_name.c_str(), 0});
       CO_out.push_back({field_name.c_str(), 0});
     }
@@ -351,7 +352,7 @@ public:
 
         real_t nCO;
         if (include_CO)
-          nCO = Uin_CO.at(iCell, 0);
+          nCO = Uin_CO.at(iCell, 0) * code2amu_cc / (elements[6].atomic_mass + elements[8].atomic_mass);
         else
           nCO = 0;
 
@@ -416,7 +417,7 @@ public:
         }
 
         if (include_CO) {
-          Uout_CO.at(iCell, 0) = nCO;
+          Uout_CO.at(iCell, 0) = nCO * (elements[6].atomic_mass + elements[8].atomic_mass) / code2amu_cc;
         }
 
         const real_t p_thermal_new = Units::physical_to_supercomoving<Units::Pressure>(
