@@ -483,6 +483,23 @@ public:
     }
     m_scalar_data.set<real_t>("dt", 1.0); // Setting initial value for dt to avoid problems with MHD kernels
 
+    // Timestep of the radiation and of the source terms, to subcycle them during the hydro timestep
+    std::string rad_compute_dt_id = configMap.getValue<std::string>("rad", "dt_kernel", "none");
+    {
+      auto [id_base, configMap_copy] = getPluginIdAndConfigMap(rad_compute_dt_id, configMap);
+      this->rad_compute_dt = Compute_dtFactory::make_instance( id_base,
+        configMap_copy,
+        m_foreach_cell,
+        timers
+      );
+    }
+    // Limits the hydro timestep
+    this->rad_max_substeps = configMap.getValue<int>("rad", "max_substeps", 10);
+    // Particle updates to run before each radiation substep (emission of photons)
+    std::vector<std::string> rad_particle_source_ids = configMap.getValue<std::vector<std::string>>("rad", "particle_source_term", {});
+    for (auto &rad_particle_source_id: rad_particle_source_ids)
+      make_and_push(rad_particle_source_id, this->rad_particle_source_updaters);
+
     std::vector<std::string> refine_condition_ids = configMap.getValue<std::vector<std::string>>("amr", "markers_kernel", {"RefineCondition_second_derivative_error"});
     if (!(refine_condition_ids.size() == 1 && refine_condition_ids[0] == "none")) {
       auto [id_base, configMap_copy] = getPluginIdAndConfigMap("RefineCondition_multiple", configMap);
@@ -744,6 +761,7 @@ public:
     }
 
     // Compute new dt
+    int n_rad_substeps = 1;
     {
       timers.get("dt").start();
       // Getting the smallest timestep according to all the given kernels
@@ -758,6 +776,17 @@ public:
 
       // correct dt if end of simulation
       m_iteration_handler->correct_dt_end(m_scalar_data);
+      dt = m_scalar_data.get<real_t>("dt");
+
+      // Split the timestep in substeps for the radiation and the source terms
+      if( rad_compute_dt )
+      {
+        rad_compute_dt->compute_dt( U, m_scalar_data );
+        const real_t dt_rad = m_scalar_data.get<real_t>("dt");
+        n_rad_substeps = std::min<real_t>( rad_max_substeps, std::ceil( dt / dt_rad ) );
+        dt = std::min( dt, n_rad_substeps * dt_rad );
+        m_scalar_data.set("dt", dt);
+      }
 
       timers.get("dt").stop();
     }
@@ -768,7 +797,11 @@ public:
       if( m_scalar_data.get<int>("iter") % m_nlog == 0 )
       {
         if( rank == 0 )
+        {
           m_scalar_data.print();
+          if( rad_compute_dt )
+            std::cout << "Radiation substeps : " << n_rad_substeps << std::endl;
+        }
 
         uint32_t nbOcts = m_amr_mesh->getNumOctants();
         uint32_t nbGhosts = m_amr_mesh->getNumGhosts();
@@ -824,12 +857,14 @@ public:
       fields_to_exchange.push_back("gphi");
     }
 
+    // Exchanged at each radiation substep
+    std::vector<std::string> rad_fields;
     for (auto &[group_name, rad_updater] : rad_updaters) {
       const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
-      fields_to_exchange.push_back("e_rad" + suffix);
-      fields_to_exchange.push_back("fx_rad" + suffix);
-      fields_to_exchange.push_back("fy_rad" + suffix);
-      fields_to_exchange.push_back("fz_rad" + suffix);
+      rad_fields.push_back("e_rad" + suffix);
+      rad_fields.push_back("fx_rad" + suffix);
+      rad_fields.push_back("fy_rad" + suffix);
+      rad_fields.push_back("fz_rad" + suffix);
     }
 
     timers.get("MPI ghosts").start();
@@ -911,17 +946,6 @@ public:
 
       godunov_updater->update( U, m_scalar_data );
 
-      for (auto &[group_name, rad_updater] : rad_updaters) {
-        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
-        U.new_fields({
-          "e_rad" + suffix + "_next",
-          "fx_rad" + suffix + "_next",
-          "fy_rad" + suffix + "_next",
-          "fz_rad" + suffix + "_next"
-        });
-        rad_updater->update( U, m_scalar_data );
-      }
-
       if (passive_scalars_update && n_passive_scalars > 0) 
       {        
         passive_scalars_update->update(U,m_scalar_data);
@@ -935,8 +959,35 @@ public:
       if ( thermal_conduction_updater )
         thermal_conduction_updater->update( U, m_scalar_data );
 
-      for (auto &source_updater : source_updaters)
-        source_updater->update( U, m_scalar_data );
+      // Radiation and source terms, starting from the hydro state at the end of the timestep
+      const real_t dt = m_scalar_data.get<real_t>("dt");
+      m_scalar_data.set<real_t>("dt", dt/n_rad_substeps);
+      for (int substep=0; substep < n_rad_substeps; ++substep)
+      {
+        m_scalar_data.set<int>("rad_substep", substep);
+
+        for (auto &rad_particle_source_updater : rad_particle_source_updaters)
+          rad_particle_source_updater->update( U, m_scalar_data );
+
+        timers.get("MPI ghosts").start();
+        communicate_ghosts( rad_fields );
+        timers.get("MPI ghosts").stop();
+
+        std::set<std::string> rad_fields_next;
+        for (auto &name : rad_fields)
+          rad_fields_next.insert(name + "_next");
+        U.new_fields(rad_fields_next);
+
+        for (auto &[group_name, rad_updater] : rad_updaters)
+          rad_updater->update( U, m_scalar_data );
+
+        for (auto &source_updater : source_updaters)
+          source_updater->update( U, m_scalar_data );
+
+        for (auto &name : rad_fields)
+          U.move_field( name, name + "_next" );
+      }
+      m_scalar_data.set<real_t>("dt", dt);
 
       U.move_field( "rho", "rho_next" );
       U.move_field( "e_tot", "e_tot_next" );
@@ -954,13 +1005,6 @@ public:
           U.move_field( "psi", "psi_next" );
       }
 
-      for (auto &[group_name, rad_updater] : rad_updaters) {
-        const std::string suffix = (group_name == "rad" ? "" : "_" + group_name);
-        U.move_field( "e_rad" + suffix, "e_rad" + suffix + "_next" );
-        U.move_field( "fx_rad" + suffix, "fx_rad" + suffix + "_next" );
-        U.move_field( "fy_rad" + suffix, "fy_rad" + suffix + "_next" );
-        U.move_field( "fz_rad" + suffix, "fz_rad" + suffix + "_next" );
-      }
       if ( n_passive_scalars > 0 ) {
         for (auto &name : passive_scalars_names)
           U.move_field<passive_scalar_t>( name, name + "_next");
@@ -1069,6 +1113,9 @@ private:
   std::unique_ptr<RefineCondition> refine_condition;
   std::unique_ptr<HyperbolicUpdate> godunov_updater;
   std::vector<std::pair<std::string, std::unique_ptr<HyperbolicUpdate>>> rad_updaters;
+  std::unique_ptr<Compute_dt> rad_compute_dt;
+  int rad_max_substeps;
+  std::vector<std::unique_ptr<ParticleUpdate>> rad_particle_source_updaters;
   std::unique_ptr<HyperbolicUpdate> passive_scalars_update;
   bool has_mhd, is_glm; // TODO : remove this
   int ghost_count; // TODO : remove this

@@ -224,8 +224,9 @@ public:
     const real_t gamma0 = this->policy_params.policy_params.gamma0;
     const bool dual_energy = this->dual_energy;
 
-    // Different random numbers at each iteration
-    const uint64_t rounding_seed = rand::hash("CoolingUpdate_PRISM") + uint64_t(scalar_data.get<int>("iter"));
+    // Different random numbers at each iteration and radiation substep
+    const uint64_t rounding_seed = rand::hash("CoolingUpdate_PRISM") + uint64_t(scalar_data.get<int>("iter"))
+                                 + (uint64_t(scalar_data.get<int>("rad_substep")) << 32);
 
     const std::array<int, MAX_ELEMENTS> &nions_and_molecules = this->nions_and_molecules;
     const std::array<int, MAX_ELEMENTS> &ions2passive = this->ions2passive;
