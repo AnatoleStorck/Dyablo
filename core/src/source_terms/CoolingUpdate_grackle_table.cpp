@@ -3,6 +3,7 @@
 #include "SourceUpdate_base.h"
 #include "hyperbolic/policy/HyperbolicPolicy_Hydro.h"
 #include "hyperbolic/policy/HyperbolicPolicy_GLMMHD.h"
+#include "passive_scalars/passive_scalar_type.h"
 
 #include "utils/io/HDF5ViewReader.h"
 
@@ -496,8 +497,8 @@ public:
     const Policy policy( this->policy_params, scalar_data );
 
     dyablo::UserData::FieldAccessor Uin = policy.getUout(U);
-    dyablo::UserData::FieldAccessor Umetal;
-    if constexpr (include_metals) Umetal = U.getAccessor({{"metallicity", 0}});
+    dyablo::UserData::FieldAccessor_t<passive_scalar_t> Umetal;
+    if constexpr (include_metals) Umetal = U.getAccessor<passive_scalar_t>({{"metallicity", 0}});
 
     const auto& CTable = this->C;
     const auto& HTable = this->H;
@@ -639,7 +640,7 @@ public:
   {
     int ndim = foreach_cell.getDim();
 
-    bool has_metals = U.has_field("metallicity");
+    bool has_metals = U.has_field<passive_scalar_t>("metallicity");
 
     if (ndim != 3) {
       // Note: could be extended to 1D/2D, but the equations need

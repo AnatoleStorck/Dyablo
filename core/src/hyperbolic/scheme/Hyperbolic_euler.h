@@ -117,8 +117,8 @@ public:
       Urho_flux = U.getAccessor(UFlux_fields);
     }
 
-    FieldAccessor Uin = policy.getUin(U);
-    FieldAccessor Uout = policy.getUout(U);
+    auto Uin = policy.getUin(U);
+    auto Uout = policy.getUout(U);
     
     timers.get("HyperbolicUpdate_euler").start();
 
@@ -159,7 +159,7 @@ public:
       {
         ForeachCell::SearchMode_neighbor search_neighbor_closest( cellmetadata.getLightOctree(), ForeachCell::SearchMode_neighbor::CLOSEST);
         ForeachCell::SearchMode_local search_neighbor_local( ForeachCell::SearchMode_local::ASSERT );
-        auto shape = Uin.getShape();
+        const UserData::FieldView_t::Shape_t shape = Uin.getShape();
         CellIndex::Status iCell_Uin_status = shape.convert_index_status(iCell_Qpatch, search_neighbor_closest);
         int level_diff = CellIndex::level_diff(iCell_Uin_status);
         ConsState u = {};
@@ -420,6 +420,8 @@ public:
       Uout.getShape(),
       ghost_count );
     ghost_comm.reduce_ghosts( Uout );
+    if constexpr ( requires { Uout.scalars; } ) // HyperbolicPolicy_passive_scalars
+      ghost_comm.reduce_ghosts( Uout.scalars );
     
     if constexpr ( Policy::has_postProcess() )
     {

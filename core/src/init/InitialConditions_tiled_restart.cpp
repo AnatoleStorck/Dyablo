@@ -4,6 +4,7 @@
 #include <hdf5_hl.h>
 
 #include "foreach_cell/ForeachCell.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "userdata_utils.h"
 #include "user_data/UserData.h"
 #include "user_data/FieldAccessor.h"
@@ -182,6 +183,8 @@ class InitialConditions_tiled_restart : public InitialConditions{
 
     // Limits of the virtual domain
     uint32_t nrep_x, nrep_y, nrep_z;
+
+    std::set<std::string> passive_scalars;
 public:
   InitialConditions_tiled_restart(
         ConfigMap& configMap, 
@@ -196,7 +199,8 @@ public:
     foreach_particle(foreach_cell.get_amr_mesh(), configMap),
     nrep_x( configMap.getValue<int>("restart", "nrep_x", 1)),
     nrep_y( configMap.getValue<int>("restart", "nrep_y", 1)),
-    nrep_z( configMap.getValue<int>("restart", "nrep_z", 1))
+    nrep_z( configMap.getValue<int>("restart", "nrep_z", 1)),
+    passive_scalars( get_passive_scalars(configMap) )
   {
     auto comm = foreach_cell.get_amr_mesh().getMpiComm();
     uint32_t nranks = comm.MPI_Comm_size();
@@ -340,9 +344,22 @@ public:
       
       for( std::string field : fields )
       {
-        U.new_fields({field});
+        enum VarIndex_single { Ifield };
+        UserData::FieldAccessor Ufield;
+        UserData::FieldAccessor_t<passive_scalar_t> Uscalar;
+        const bool is_passive_scalar = passive_scalars.count(field);
+        if( is_passive_scalar )
+        {
+          U.new_fields<passive_scalar_t>({field});
+          Uscalar = U.getAccessor<passive_scalar_t>({{field, Ifield}});
+        }
+        else
+        {
+          U.new_fields({field});
+          Ufield = U.getAccessor({{field, Ifield}});
+        }
         
-        const auto shape = U.getShape();
+        const auto shape = is_passive_scalar ? Uscalar.getShape() : Ufield.getShape();
         const uint32_t bx = shape.bx;
         const uint32_t by = shape.by;
         const uint32_t bz = shape.bz;
@@ -351,15 +368,15 @@ public:
         Kokkos::View<real_t*> field_view("hdf5_view", nCells_written);
         restart_file.read_view( std::string("fields/") + field, field_view);
 
-        enum VarIndex_single { Ifield };
-        UserData::FieldAccessor Ufield = U.getAccessor({{field, Ifield}});
-
-        foreach_cell.foreach_cell( "restart_copy_field", U.getShape(),
+        foreach_cell.foreach_cell( "restart_copy_field", shape,
           KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell )
         {
           uint32_t iOct_mod = iCell.iOct().iOct%nOcts_written;
           uint32_t index = iOct_mod * bz*by*bx + iCell.k()*bx*by + iCell.j()*bx + iCell.i();
-          Ufield.at( iCell, Ifield ) = field_view(index);
+          if( is_passive_scalar )
+            Uscalar.at( iCell, Ifield ) = field_view(index);
+          else
+            Ufield.at( iCell, Ifield ) = field_view(index);
         });
       }      
     }

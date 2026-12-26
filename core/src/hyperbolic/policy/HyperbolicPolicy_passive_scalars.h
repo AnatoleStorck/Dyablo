@@ -3,6 +3,7 @@
 #include "enums.h"
 #include "utils/misc/dyablo_tuple.h"
 #include "states/State_Ops.h"
+#include "passive_scalars/passive_scalar_type.h"
 
 #pragma once
 
@@ -73,7 +74,6 @@ class HyperbolicPolicy_passive_scalars_impl
   : protected BasePolicy
 {
 private:
-  using FieldAccessor = BasePolicy::FieldAccessor;
   using CellIndex = BasePolicy::CellIndex;
 
 protected:
@@ -85,6 +85,12 @@ protected:
 public:
   using PrimState = HyperbolicPolicy_State_passive_scalar<BasePrimState, N_passive_scalars>;
   using ConsState = HyperbolicPolicy_State_passive_scalar<BaseConsState, N_passive_scalars>;
+
+  /// Accessor to the fields of BasePolicy, with the passive scalars which have another type
+  struct FieldAccessor : public UserData::FieldAccessor
+  {
+    UserData::FieldAccessor_t<passive_scalar_t> scalars;
+  };
 
   struct Params 
   {
@@ -113,20 +119,20 @@ public:
 
   FieldAccessor getUin( UserData& U ) const
   {
-    auto fieldinfo = BasePolicy::ConsState::getFieldsInfo();
-    int nvars = fieldinfo.size();
+    std::vector<UserData::FieldAccessor::FieldInfo> fieldinfo;
+    int nvars = State_traits<BaseConsState>::nvars;
     for ( int i=0; i<this->passive_scalars_list.size(); i++ ) 
     {
       const std::string name = this->passive_scalars_list[i];
       fieldinfo.push_back({name, nvars + i});
     }
-    return U.getAccessor( fieldinfo );
+    return { BasePolicy::getUin(U), U.getAccessor<passive_scalar_t>( fieldinfo ) };
   }
 
   FieldAccessor getUout( UserData& U ) const
   {
-    auto fieldinfo = BasePolicy::ConsState::getFieldsInfo();
-    int nvars = fieldinfo.size();
+    std::vector<UserData::FieldAccessor::FieldInfo> fieldinfo;
+    int nvars = State_traits<BaseConsState>::nvars;
     for ( int i=0; i<this->passive_scalars_list.size(); i++ ) 
     {
       const std::string name = this->passive_scalars_list[i];
@@ -134,7 +140,7 @@ public:
     }
     for (auto &v: fieldinfo)
       v.name += "_next";
-    return U.getAccessor( fieldinfo );
+    return { BasePolicy::getUout(U), U.getAccessor<passive_scalar_t>( fieldinfo ) };
   }
 
   template < typename Array_t >
@@ -145,7 +151,7 @@ public:
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
     for (int i=0; i < N_passive_scalars; ++i)
       if( i<nscalars )
-        u.rho_scalar[i] = U.at(iCell, scalar0_ivar + i);
+        u.rho_scalar[i] = U.scalars.at(iCell, scalar0_ivar + i);
     return u;
   }
 
@@ -157,7 +163,7 @@ public:
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
     for (int i=0; i < N_passive_scalars; ++i)
       if( i<nscalars )
-        U.at(iCell, scalar0_ivar + i) = u.rho_scalar[i];
+        U.scalars.at(iCell, scalar0_ivar + i) = u.rho_scalar[i];
   }
 
   template < typename Array_t >
@@ -168,7 +174,7 @@ public:
     constexpr int scalar0_ivar = State_traits<BaseConsState>::nvars;
     for (int i=0; i < N_passive_scalars; ++i)
       if( i<nscalars )
-        Kokkos::atomic_add(&U.at(iCell, scalar0_ivar + i), u.rho_scalar[i]);
+        Kokkos::atomic_add(&U.scalars.at(iCell, scalar0_ivar + i), u.rho_scalar[i]);
   }
 
   template < typename Array_t >

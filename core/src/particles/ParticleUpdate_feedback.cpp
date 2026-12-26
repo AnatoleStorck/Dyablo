@@ -4,6 +4,7 @@
 #include "user_data/ParticleAccessor.h"
 #include "states/State_hydro.h"
 #include "mpi/GhostCommunicator.h"
+#include "passive_scalars/passive_scalar_type.h"
 
 #include <Kokkos_Core.hpp>
 
@@ -147,14 +148,14 @@ public:
 
     // passive scalars need to be scaled with the gas density
     std::set<std::string> scaled_names( passive_scalars_names.begin(), passive_scalars_names.end() );
-    if( U.has_field("metallicity") )
+    if( U.has_field<passive_scalar_t>("metallicity") )
       scaled_names.insert( "metallicity" );
     std::vector<UserData::FieldAccessor_FieldInfo> scaled_fields;
     for (const std::string& name : scaled_names)
       scaled_fields.push_back( {name, (int)scaled_fields.size()} );
-    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT> Uin_scaled;
+    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, passive_scalar_t> Uin_scaled;
     if (!scaled_fields.empty())
-      Uin_scaled = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( scaled_fields );
+      Uin_scaled = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( scaled_fields );
 
     // Get accessors
     auto Ppos = U.getParticleArray( particle_array_name );

@@ -7,6 +7,7 @@ import h5py
 
 xmf_filename = sys.argv[1]
 rtol = float(sys.argv[2])
+rtol_metal = max(rtol, 1e-6)
 
 print("Validate Star Feedback")
 print(f"XMF filename : {xmf_filename}")
@@ -41,7 +42,7 @@ for amr_fname, part_fname in zip(amr_series, part_series):
     Zg = np.array(snap.readAllFloat("metallicity")) / np.array(snap.getDensity(cells))
 
     # Gas metallicity should be constant: the ejecta carry the ambient composition
-    np.testing.assert_allclose(Zg, 1, rtol=rtol)
+    np.testing.assert_allclose(Zg, 1, rtol=rtol_metal)
 
     t.append(snap.getTime())
     with h5py.File(part_fname.replace(".xmf", ".h5")) as part_snap:
@@ -134,7 +135,7 @@ for i in range(3):
     # Total momentum should be conserved
     np.testing.assert_allclose(p_gas[:, i] + p_part[:, i], p_gas[0, i] + p_part[0, i], rtol=rtol)
 # Total metal mass should be conserved
-np.testing.assert_allclose(M_metal_gas + M_metal_part, M_metal_gas[0] + M_metal_part[0], rtol=rtol)
+np.testing.assert_allclose(M_metal_gas + M_metal_part, M_metal_gas[0] + M_metal_part[0], rtol=rtol_metal)
 # Each supernova injects exactly E_SNII
 N_SN = np.round((e_gas + e_part - e_gas[0] - e_part[0]) / E_SNII)
 print(f"Number of supernovae : {N_SN[-1]:.0f}")

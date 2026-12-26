@@ -2,6 +2,7 @@
 
 #include "ForeachParticle.h"
 #include "foreach_cell/ForeachCell.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "user_data/FieldAccessor.h"
 #include "user_data/ParticleAccessor.h"
 #include "utils/units/Units.h"
@@ -135,11 +136,11 @@ public:
       const auto Pkept_all = U.getParticleAccessor( sink_arr_name, sink_attrs );
 
       // Sinks don't track the metallicity of what they accrete : use the gas around them (like star_formation)
-      enum VarIndex_gas{ IRHO, IRHO_Z };
-      const bool has_metallicity = U.has_field("metallicity");
-      UserData::FieldAccessor Ugas;
+      const bool has_metallicity = U.has_field<passive_scalar_t>("metallicity");
+      const UserData::FieldAccessor Urho = U.getAccessor( {{"rho", 0}} );
+      UserData::FieldAccessor_t<passive_scalar_t> UrhoZ;
       if( has_metallicity )
-        Ugas = U.getAccessor( { {"rho", IRHO}, {"metallicity", IRHO_Z} } );
+        UrhoZ = U.getAccessor<passive_scalar_t>( {{"metallicity", 0}} );
       const real_t Z_constant = this->Z_over_Zsun * 0.0134;
 
       const ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
@@ -165,7 +166,7 @@ public:
           if( has_metallicity )
           {
             const ForeachCell::CellIndex iCell = cells.getCellFromPos( { Psink.pos(iPart, IX), Psink.pos(iPart, IY), Psink.pos(iPart, IZ) } );
-            Z = Ugas.at(iCell, IRHO_Z) / Ugas.at(iCell, IRHO);
+            Z = UrhoZ.at(iCell, 0) / Urho.at(iCell, 0);
           }
           Pnew_data.at(iNew, IMETALLICITY) = Z;
         }

@@ -4,6 +4,7 @@
 #include "foreach_cell/ForeachCell.h"
 #include "utils/units/Units.h"
 #include "hyperbolic/policy/HyperbolicPolicy_Hydro.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "user_data/ParticleAccessor.h"
 #include "user_data/FieldAccessor.h"
 
@@ -109,10 +110,10 @@ public:
     const real_t G = Units::physical_to_supercomoving<G_unit>(Units::constant_to_code_units(Units::NEWTON_G()), aexp);
 
     // Optionally use the metallicity (if present)
-    bool has_metallicity = U.has_field("metallicity");
-    UserData::FieldAccessor UinZ;
+    bool has_metallicity = U.has_field<passive_scalar_t>("metallicity");
+    UserData::FieldAccessor_t<passive_scalar_t> UinZ;
     if (has_metallicity)
-      UinZ = U.getAccessor( {{"metallicity", 0}} );
+      UinZ = U.getAccessor<passive_scalar_t>( {{"metallicity", 0}} );
 
     // scale the passive scalars with the gas density
     std::set<std::string> depleted_names( passive_scalars_names.begin(), passive_scalars_names.end() );
@@ -121,9 +122,9 @@ public:
     std::vector<UserData::FieldAccessor_FieldInfo> depleted_fields;
     for (const std::string& name : depleted_names)
       depleted_fields.push_back( {name, (int)depleted_fields.size()} );
-    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT> Uin_depleted;
+    UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, passive_scalar_t> Uin_depleted;
     if (!depleted_fields.empty())
-      Uin_depleted = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( depleted_fields );
+      Uin_depleted = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( depleted_fields );
 
     auto isStarFormingCell = KOKKOS_LAMBDA( real_t rho, real_t P )
     {

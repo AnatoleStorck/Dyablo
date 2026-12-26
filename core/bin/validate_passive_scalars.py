@@ -3,7 +3,7 @@ import numpy as np
 import sys
 
 xmf_filename = sys.argv[1]
-tol   = sys.argv[2] if len(sys.argv) > 2 else 1.0e-7 ## Default tolerance is single precision
+tol   = sys.argv[2] if len(sys.argv) > 2 else 2.0e-6 ## Default tolerance is single precision
 
 print("Validate passive scalars")
 print(f"XMF filename : {xmf_filename}")

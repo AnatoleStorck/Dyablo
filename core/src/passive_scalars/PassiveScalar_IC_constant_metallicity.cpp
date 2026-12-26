@@ -1,4 +1,5 @@
 #include "init/InitialConditions_base.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "user_data/FieldAccessor.h"
 #include "utils/units/Units.h"
 
@@ -248,10 +249,10 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
 
     std::set<std::string> missing_fields;
     for( const auto& info : out_fields_info )
-      if( !U.has_field(info.name) )
+      if( !U.has_field<passive_scalar_t>(info.name) )
         missing_fields.insert(info.name);
     if( !missing_fields.empty() )
-      U.new_fields(missing_fields);
+      U.new_fields<passive_scalar_t>(missing_fields);
 
     const int iCO = ions.size();
 
@@ -269,7 +270,7 @@ struct PassiveScalar_IC_constant_metallicity : public InitialConditions {
     }
 
 
-    auto Uout   = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( out_fields_info );
+    auto Uout   = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( out_fields_info );
     auto Uhydro = U.getAccessor( fields_info );
 
 

@@ -3,6 +3,7 @@
 #include "amr/AMRmesh.h"
 #include "particles/ForeachParticle.h"
 #include "particles/ParticleUpdate.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "refine_condition/RefineCondition.h"
 #include "user_data/FieldAccessor.h"
 #include "user_data/ParticleAccessor.h"
@@ -565,9 +566,9 @@ void run_accretion_flux_converging_flow( int order )
   init_flow( foreach_cell, U, rho0, P0, 0, sink_pos, a, 0 );
 
   // Passive scalar stored as a density : dye = 0.5*rho
-  U.new_fields( {"dye"} );
+  U.new_fields<passive_scalar_t>( {"dye"} );
   {
-    auto Udye = U.getAccessor( {{"dye", 0}} );
+    auto Udye = U.getAccessor<passive_scalar_t>( {{"dye", 0}} );
     foreach_cell.foreach_cell( "init_dye", Udye.getShape(),
       CELL_LAMBDA( const ForeachCell::CellIndex& iCell )
     {
@@ -605,15 +606,16 @@ void run_accretion_flux_converging_flow( int order )
 
   real_t max_err_loc = 0, max_err = 0;
   {
-    auto Ucheck = U.getAccessor( {{"rho", 0}, {"dye", 1}} );
+    auto Ucheck = U.getAccessor( {{"rho", 0}} );
+    auto Udye = U.getAccessor<passive_scalar_t>( {{"dye", 0}} );
     foreach_cell.reduce_cell( "check_dye", Ucheck.getShape(),
       CELL_LAMBDA( const ForeachCell::CellIndex& iCell, real_t& err )
     {
-      err = FMAX( err, FABS( Ucheck.at(iCell, 1) / Ucheck.at(iCell, 0) - 0.5 ) );
+      err = FMAX( err, FABS( Udye.at(iCell, 0) / Ucheck.at(iCell, 0) - 0.5 ) );
     }, Kokkos::Max<real_t>(max_err_loc) );
   }
   comm.MPI_Allreduce( &max_err_loc, &max_err, 1, MpiComm::MPI_Op_t::MAX );
-  EXPECT_LT( max_err, 1e-14 );
+  EXPECT_LT( max_err, 1e-7 );
 }
 
 /// A growing sink in a cell coarser than level_max (level 2, next to the refined first
@@ -833,14 +835,15 @@ void run_transmutation()
 
   // Gas of metallicity Z = 0.01*(1+x)
   init_flow( foreach_cell, U, 4.0, 1e-4, 0, { 0.5, 0.5, 0.5 }, 0, 0 );
-  U.new_fields( {"metallicity"} );
+  U.new_fields<passive_scalar_t>( {"metallicity"} );
   {
-    auto Uin = U.getAccessor( { {"rho", 0}, {"metallicity", 1} } );
+    auto Uin = U.getAccessor( {{"rho", 0}} );
+    auto UrhoZ = U.getAccessor<passive_scalar_t>( {{"metallicity", 0}} );
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
     foreach_cell.foreach_cell( "init_metallicity", Uin.getShape(),
       CELL_LAMBDA( const ForeachCell::CellIndex& iCell )
     {
-      Uin.at(iCell, 1) = Uin.at(iCell, 0) * 0.01 * ( 1 + cells.getCellCenter(iCell)[IX] );
+      UrhoZ.at(iCell, 0) = Uin.at(iCell, 0) * 0.01 * ( 1 + cells.getCellCenter(iCell)[IX] );
     });
   }
 
@@ -914,7 +917,7 @@ void run_transmutation()
       EXPECT_EQ( stars(i, SMASS), sink.m_acc );
       EXPECT_EQ( stars(i, SBIRTH_MASS), sink.m_acc );
       EXPECT_EQ( stars(i, SBIRTH_TIME), time );
-      EXPECT_NEAR( stars(i, SMETAL), 0.01*(1 + sink.pos[IX]), 1e-15 );
+      EXPECT_NEAR( stars(i, SMETAL), 0.01*(1 + sink.pos[IX]), 1e-9 );
       EXPECT_EQ( stars(i, SOTHER), 0.0 );
     }
     int n_tot = 0, n_new = 0;

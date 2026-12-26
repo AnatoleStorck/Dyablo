@@ -4,6 +4,7 @@
 #include <hdf5_hl.h>
 
 #include "foreach_cell/ForeachCell.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "userdata_utils.h"
 #include "user_data/FieldAccessor.h"
 #include "user_data/ParticleAccessor.h"
@@ -223,6 +224,7 @@ class InitialConditions_restart : public InitialConditions{
     } data;
     std::string filename;
     ForeachParticle foreach_particle;
+    std::set<std::string> passive_scalars;
 public:
   InitialConditions_restart(
         ConfigMap& configMap, 
@@ -234,7 +236,8 @@ public:
       foreach_cell.get_amr_mesh().get_level_max()
     }),
     filename( configMap.getValue<std::string>( "restart", "filename", "restart.h5" ) ),
-    foreach_particle(foreach_cell.get_amr_mesh(), configMap)
+    foreach_particle(foreach_cell.get_amr_mesh(), configMap),
+    passive_scalars( get_passive_scalars(configMap) )
   {}
 
   void init( UserData& U )
@@ -318,8 +321,10 @@ public:
       
       for( std::string field : fields )
       {
+        if( passive_scalars.count(field) ) // In passive_scalar_t whatever their type in the file
+          load_field<passive_scalar_t>( restart_file, foreach_cell, U, field );
         // Only float32 datasets become float fields : real_t fields are read in the current precision
-        if( restart_file.is_float( std::string("fields/") + field ) )
+        else if( restart_file.is_float( std::string("fields/") + field ) )
           load_field<float>( restart_file, foreach_cell, U, field );
         else
           load_field<real_t>( restart_file, foreach_cell, U, field );

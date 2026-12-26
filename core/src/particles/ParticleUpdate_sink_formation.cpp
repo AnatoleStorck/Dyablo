@@ -4,6 +4,7 @@
 #include "foreach_cell/ForeachCell_utils.h"
 #include "hyperbolic/policy/HyperbolicPolicy_Hydro.h"
 #include "mpi/GhostCommunicator.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "user_data/ParticleAccessor.h"
 #include "utils/units/Units.h"
 
@@ -14,7 +15,7 @@ namespace {
 using CellIndex = ForeachCell::CellIndex;
 using ConsState = HyperbolicPolicy_ConsHydroState;
 using pos_t = Kokkos::Array<real_t, 3>;
-using FieldsAccessor = UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT>;
+using FieldsAccessor = UserData::FieldAccessor_impl<DYNAMIC_FIELD_COUNT, passive_scalar_t>;
 using G_units = decltype(Units::NEWTON_G());
 
 
@@ -206,7 +207,7 @@ public:
       std::vector<UserData::FieldAccessor_FieldInfo> fields_info;
       for( size_t i=0; i<passive_scalars.size(); i++ )
         fields_info.push_back( {passive_scalars[i], (VarIndex)i} );
-      Upassive = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( fields_info );
+      Upassive = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( fields_info );
     }
 
     enum VarIndex_g{ IGX, IGY, IGZ };

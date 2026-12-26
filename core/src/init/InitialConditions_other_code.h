@@ -5,6 +5,7 @@
 #include "foreach_cell/ForeachCell_region.h"
 #include "user_data/FieldAccessor.h"
 #include "mpi/GhostCommunicator.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "refine_condition/RefineCondition_helper.h"
 
 namespace dyablo {
@@ -114,6 +115,7 @@ class InitialConditions_other_code : public InitialConditions
   Source source;
   std::unique_ptr<MapUserData> mapUserData;
   std::vector<UserData::FieldAccessor_FieldInfo> fields;
+  std::set<std::string> passive_scalars;
   other_code::Deposition deposition;
   bool snap_to_amr_lattice;
 
@@ -123,7 +125,8 @@ public:
       source(configMap),
       mapUserData(MapUserDataFactory::make_instance(
           configMap.getValue<std::string>("amr", "remap", "MapUserData_mean"),
-          configMap, foreach_cell, timers))
+          configMap, foreach_cell, timers)),
+      passive_scalars(get_passive_scalars(configMap))
   {
     const std::string section = Source::config_section;
     auto names = configMap.getValue<std::vector<std::string>>(section, "fields");
@@ -157,13 +160,14 @@ public:
 
     // Create the fields before the mesh changes, as InitialConditions_analytical
     // does: new_fields() requires existing fields to match the current mesh.
-    std::set<std::string> new_names;
+    std::set<std::string> new_names, new_scalars;
     for (const auto& field : fields) {
-      if (!U.has_field(field.name)) {
-        new_names.insert(field.name);
+      if (!U.has_field(field.name) && !U.has_field<passive_scalar_t>(field.name)) {
+        (passive_scalars.count(field.name) ? new_scalars : new_names).insert(field.name);
       }
     }
     U.new_fields(new_names);
+    U.new_fields<passive_scalar_t>(new_scalars);
     const bool remap_fields = U.nbFields<real_t>() > 0;
     auto exchange_ghosts = [&]() {
       if (!remap_fields) return;
@@ -244,7 +248,16 @@ public:
     // Pass 2: add imported quantities to the remapped fields on the final mesh.
     if (rank == 0)
         std::cout << " ICs: deposing data... " << std::endl;
-    auto output = U.getAccessor(fields);
+    std::vector<UserData::FieldAccessor_FieldInfo> output_info, scalars_info;
+    Kokkos::Array<bool, DEFAULT_MAX_FIELD_COUNT> is_passive_scalar{};
+    for (const auto& field : fields) {
+      is_passive_scalar[field.id] = passive_scalars.count(field.name);
+      (is_passive_scalar[field.id] ? scalars_info : output_info).push_back(field);
+    }
+    UserData::FieldAccessor output;
+    if (!output_info.empty()) output = U.getAccessor(output_info);
+    UserData::FieldAccessor_t<passive_scalar_t> output_scalars;
+    if (!scalars_info.empty()) output_scalars = U.getAccessor<passive_scalar_t>(scalars_info);
     auto cells = geometry();
     const int Nquantities = fields.size();
     foreach_source_cell(cells,
@@ -258,7 +271,10 @@ public:
       auto cell_size = cells.getCellSize(cell);
       real_t weight = deposition.cell_average_weight(delta, cell_size, chunk(i, 3), ndim);
       for (int q = 0; q < Nquantities; ++q) {
-        Kokkos::atomic_add(&output.at_ivar(cell, q), weight * chunk(i, 4 + q));
+        if (is_passive_scalar[q])
+          Kokkos::atomic_add(&output_scalars.at(cell, q), weight * chunk(i, 4 + q));
+        else
+          Kokkos::atomic_add(&output.at(cell, q), weight * chunk(i, 4 + q));
       }
     });
 

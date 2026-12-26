@@ -32,7 +32,6 @@ public:
   using ConsState = typename HyperbolicPolicy_impl::ConsState;
   using CellIndex = ForeachCell::CellIndex;
   using CellMetaData = ForeachCell::CellMetaData;
-  using FieldAccessor = UserData::FieldAccessor;
 
   using Params = typename HyperbolicPolicy_impl::Params;
   static Params getParams( ConfigMap& configMap )
@@ -49,7 +48,7 @@ public:
    * Extract a FieldAccessor from U for input fields 
    * This must allow reading current timestep fields with getConsState()
    **/
-  FieldAccessor getUin( UserData& U ) const
+  auto getUin( UserData& U ) const
   {
     return impl.getUin(U);
   }
@@ -58,7 +57,7 @@ public:
    * Extract a FieldAccessor from U for updated fields
    * This must allow reading/settings fields with get/setConsState()
    **/
-  FieldAccessor getUout( UserData& U ) const
+  auto getUout( UserData& U ) const
   {
     return impl.getUout(U);
   }

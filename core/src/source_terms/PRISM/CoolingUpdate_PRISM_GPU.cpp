@@ -3,6 +3,7 @@
 #include "utils/units/Units.h"
 #include "utils/config/rad_groups.h"
 #include "PRISM_ion_network.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include <Kokkos_Sort.hpp>
 
 #if defined(__APPLE__)
@@ -258,8 +259,8 @@ public:
       passive_out.push_back({passive_fields[i] + "_next", (int)i});
     }
     // The network can have more ions than DEFAULT_MAX_FIELD_COUNT
-    auto Uin_passive = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( passive_in );
-    auto Uout_passive = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( passive_out );
+    auto Uin_passive = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( passive_in );
+    auto Uout_passive = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( passive_out );
 
     // CO
     std::vector<UserData::FieldAccessor::FieldInfo> CO_in;
@@ -269,8 +270,8 @@ public:
       CO_in.push_back({field_name.c_str(), 0});
       CO_out.push_back({field_name.c_str(), 0});
     }
-    UserData::FieldAccessor Uin_CO = U.getAccessor( CO_in );
-    UserData::FieldAccessor Uout_CO = U.getAccessor( CO_out );
+    auto Uin_CO = U.getAccessor<passive_scalar_t>( CO_in );
+    auto Uout_CO = U.getAccessor<passive_scalar_t>( CO_out );
 
     // Photon fields of each group : e_rad<suffix>, fx_rad<suffix>, ... (see utils/config/rad_groups.h)
     std::vector<UserData::FieldAccessor::FieldInfo> rt_fields;

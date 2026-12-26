@@ -5,13 +5,17 @@
 
 #include "policy/HyperbolicPolicy_Hydro.h"
 #include "policy/HyperbolicPolicy_GLMMHD.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "real_type.h"
+#include "utils/misc/CellRandom.h"
 
 namespace dyablo {
 
 
 /**
  * @brief Updating passive scalars using the Hydro/MHD policy
+ *
+ * The scalars are stored in single precision, and rounded without bias (see stochastic_round())
  */
 template <typename Policy>
 class HyperbolicUpdate_passive_scalars : public HyperbolicUpdate {
@@ -85,18 +89,18 @@ public:
       Uout_ps_fields.push_back({field_name+"_next", i});
     }
 
-    auto Uin_ps = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( Uin_ps_fields );
-    auto Uout_ps = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( Uout_ps_fields );
+    auto Uin_ps = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( Uin_ps_fields );
+    auto Uout_ps = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( Uout_ps_fields );
 
     real_t dt = scalar_data.get<real_t>("dt");
 
-    // Copy passive scalars to output
+    // Setting the output to 0 to accumulate fluxes : the scalars are added at the end, to round them only once
     foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::init",
       Uout_ps.getShape(),
       KOKKOS_LAMBDA(const CellIndex &iCell) 
     {
       for (int i=0; i < n_passive_scalars; ++i)
-        Uout_ps.at(iCell, i) = Uin_ps.at(iCell, i);
+        Uout_ps.at(iCell, i) = 0.0;
     });
 
     // Setting the ghosts to 0 to accumulate fluxes
@@ -213,6 +217,17 @@ public:
       Uout_ps.getShape(),
       ghost_count );
     ghost_comm.reduce_ghosts( Uout_ps );
+
+    // Add the fluxes to the scalars
+    const uint64_t seed = rand::hash("HyperbolicUpdate_passive_scalars") + uint64_t(scalar_data.get<int>("iter"));
+    foreach_cell.foreach_cell( "HydroUpdate_passive_scalars::add_fluxes",
+      Uout_ps.getShape(),
+      KOKKOS_LAMBDA(const CellIndex &iCell)
+    {
+      rand::CellRandom rand_gen( seed, iCell, cellmetadata.getLightOctree() );
+      for (int i=0; i < n_passive_scalars; ++i)
+        Uout_ps.at(iCell, i) = stochastic_round( static_cast<double>(Uin_ps.at(iCell, i)) + Uout_ps.at(iCell, i), rand_gen.drand() );
+    });
 
     timers.get("HyperbolicUpdate_passive_scalars").stop();
 

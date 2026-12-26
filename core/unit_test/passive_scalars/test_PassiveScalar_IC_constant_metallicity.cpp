@@ -21,6 +21,7 @@
 #include "amr/AMRmesh.h"
 #include "foreach_cell/ForeachCell.h"
 #include "init/InitialConditions.h"
+#include "passive_scalars/passive_scalar_type.h"
 #include "user_data/UserData.h"
 #include "user_data/FieldAccessor.h"
 #include "utils/config/ConfigMap.h"
@@ -33,7 +34,7 @@ namespace {
 
 using CellIndex = ForeachCell::CellIndex;
 
-constexpr real_t tolerance = 1e-12;
+constexpr real_t tolerance = 3e-7; // Single precision ion fields
 
 // Mesh and hydro parameters of all the tests
 constexpr real_t gamma0 = 5.0/3.0;
@@ -255,18 +256,19 @@ struct TestSetup
     Kokkos::View<real_t**> x_ion( "x_ion", n_ions, T_grid.size() );
     auto X_elem_h = Kokkos::create_mirror_view( X_elem );
     auto x_ion_h  = Kokkos::create_mirror_view( x_ion );
-    std::vector<UserData::FieldAccessor::FieldInfo> fields_info = {{"rho", 0}}; // ion i is field i+1
+    std::vector<UserData::FieldAccessor::FieldInfo> fields_info;
     for( int i = 0; i < n_ions; i++ )
     {
       X_elem_h(i) = X.at(ions[i].element);
       for( size_t j = 0; j < T_grid.size(); j++ )
         x_ion_h(i, j) = ions[i].x[j];
-      fields_info.push_back( {ions[i].name, i+1} );
+      fields_info.push_back( {ions[i].name, i} );
     }
     Kokkos::deep_copy( X_elem, X_elem_h );
     Kokkos::deep_copy( x_ion, x_ion_h );
 
-    auto Uacc = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>( fields_info );
+    auto Urho = U.getAccessor( {{"rho", 0}} );
+    auto Uions = U.getAccessor<passive_scalar_t, DYNAMIC_FIELD_COUNT>( fields_info );
     auto cells = foreach_cell.getCellMetaData();
     const Kokkos::Array<real_t, 3> T = {T_grid[0], T_grid[1], T_grid[2]};
 
@@ -279,11 +281,11 @@ struct TestSetup
       const int j = (T_cell < T[1]) ? 0 : 1;
       const real_t w = Kokkos::fmin( Kokkos::fmax( (T_cell - T[j]) / (T[j+1] - T[j]), 0.0 ), 1.0 );
 
-      const real_t rho = Uacc.at(iCell, 0);
+      const real_t rho = Urho.at(iCell, 0);
       real_t sum = 0;
       for( int i = 0; i < n_ions; i++ )
       {
-        const real_t f = Uacc.at(iCell, i+1) / rho;
+        const real_t f = Uions.at(iCell, i) / rho;
         const real_t f_expected = X_elem(i) * ( (1-w)*x_ion(i, j) + w*x_ion(i, j+1) );
         mass_fraction_error = Kokkos::fmax( mass_fraction_error, Kokkos::fabs(f - f_expected) / X_elem(i) );
         sum += f;
@@ -323,7 +325,7 @@ TEST( Test_PassiveScalar_IC_constant_metallicity, cie_initialization )
   const IonFieldErrors errors = setup.ion_field_errors( ions );
   EXPECT_LT( errors.mass_fraction, tolerance );
   EXPECT_LT( errors.sum, tolerance );
-  EXPECT_FALSE( setup.U.has_field("nCO") ); // not in run/passive_scalars_names
+  EXPECT_FALSE( setup.U.has_field<passive_scalar_t>("nCO") ); // not in run/passive_scalars_names
 }
 
 TEST( Test_PassiveScalar_IC_constant_metallicity, ion_fracs )
@@ -349,7 +351,7 @@ TEST( Test_PassiveScalar_IC_constant_metallicity, ion_fracs )
   const IonFieldErrors errors = setup.ion_field_errors( ions );
   EXPECT_LT( errors.mass_fraction, tolerance );
   EXPECT_LT( errors.sum, tolerance );
-  EXPECT_TRUE( setup.U.has_field("nCO") ); // listed in run/passive_scalars_names
+  EXPECT_TRUE( setup.U.has_field<passive_scalar_t>("nCO") ); // listed in run/passive_scalars_names
 }
 
 TEST( Test_PassiveScalar_IC_constant_metallicity, invalid_inputs )

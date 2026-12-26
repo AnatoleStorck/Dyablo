@@ -22,6 +22,7 @@
 #include "user_data/FieldAccessor.h"
 #include "Cosmo.h"
 #include "mpi/GhostCommunicator.h"
+#include "passive_scalars/passive_scalar_type.h"
 
 namespace dyablo {
 
@@ -778,7 +779,7 @@ public:
 
     GhostCommunicator ghost_comm(*m_amr_mesh, U.getShape(), ghost_count, false, m_communicator);
 
-    auto communicate_ghosts = [&](std::vector< std::string > exchange_vars)
+    auto communicate_ghosts = [&]<typename T = real_t>(std::vector< std::string > exchange_vars, T = {})
     {
       std::vector<UserData::FieldAccessor::FieldInfo> field_info;
       int nvars = exchange_vars.size();
@@ -786,7 +787,7 @@ public:
         return;
       for(int i=0; i<nvars; i++)
         field_info.push_back( {exchange_vars[i],i} );
-      auto Uexchange = U.getAccessor<real_t, DYNAMIC_FIELD_COUNT>(field_info);
+      auto Uexchange = U.getAccessor<T, DYNAMIC_FIELD_COUNT>(field_info);
       ghost_comm.exchange_ghosts( Uexchange );
     };
 
@@ -831,12 +832,9 @@ public:
       fields_to_exchange.push_back("fz_rad" + suffix);
     }
 
-    if (n_passive_scalars > 0)
-      for (int i=0; i < n_passive_scalars; ++i) 
-        fields_to_exchange.push_back(passive_scalars_names[i]);
-
     timers.get("MPI ghosts").start();
     communicate_ghosts( fields_to_exchange );
+    communicate_ghosts( passive_scalars_names, passive_scalar_t{} );
     timers.get("MPI ghosts").stop();
 
     // Update gravity
@@ -908,7 +906,7 @@ public:
         std::set<std::string> passive_set;
         for (auto &name: passive_scalars_names)
           passive_set.insert(name + "_next");
-        U.new_fields(passive_set);
+        U.new_fields<passive_scalar_t>(passive_set);
       }
 
       godunov_updater->update( U, m_scalar_data );
@@ -965,7 +963,7 @@ public:
       }
       if ( n_passive_scalars > 0 ) {
         for (auto &name : passive_scalars_names)
-          U.move_field( name, name + "_next");
+          U.move_field<passive_scalar_t>( name, name + "_next");
       }
     }
 
@@ -1001,7 +999,7 @@ public:
           std::vector<UserData::FieldAccessor::FieldInfo> float_fields;
           for (auto field : U.getEnabledFields<float>())
             float_fields.push_back( {field, (int)float_fields.size()} );
-          ghost_comm.exchange_ghosts( U.getAccessor<float>(float_fields) );
+          ghost_comm.exchange_ghosts( U.getAccessor<float, DYNAMIC_FIELD_COUNT>(float_fields) );
         }
         timers.get("MPI ghosts").stop();
 
