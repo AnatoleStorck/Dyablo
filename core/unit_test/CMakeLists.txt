@@ -132,6 +132,10 @@ dyablo_add_test(utest_PassiveScalar_IC OFF
   passive_scalars/test_PassiveScalar_IC_constant_metallicity.cpp
   main.cpp)
 
+dyablo_add_test(utest_PassiveScalars_CMA ON
+  passive_scalars/test_PassiveScalars_CMA.cpp
+  main.cpp)
+
 dyablo_add_test(utest_ParticleUpdate_sink ON
   particles/test_ParticleUpdate_sink.cpp
   main.cpp)

@@ -1,6 +1,7 @@
 #include <math.h>
 #include "../SourceUpdate_base.h"
 #include "hyperbolic/policy/HyperbolicPolicy_Hydro.h"
+#include "utils/misc/CellRandom.h"
 #include "utils/units/Units.h"
 #include "utils/config/rad_groups.h"
 #include "passive_scalars/passive_scalar_type.h"
@@ -223,6 +224,9 @@ public:
     const real_t gamma0 = this->policy_params.policy_params.gamma0;
     const bool dual_energy = this->dual_energy;
 
+    // Different random numbers at each iteration
+    const uint64_t rounding_seed = rand::hash("CoolingUpdate_PRISM") + uint64_t(scalar_data.get<int>("iter"));
+
     const std::array<int, MAX_ELEMENTS> &nions_and_molecules = this->nions_and_molecules;
     const std::array<int, MAX_ELEMENTS> &ions2passive = this->ions2passive;
     const RTZ_type& rtz_solver = this->rtz_solver;
@@ -247,6 +251,7 @@ public:
     Kokkos::View<int> max_iter_reached_device("PRISM_max_iter_reached");
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
+    const LightOctree lmesh = cells.getLightOctree();
 
     // ------ Call PRISM cooling update on each cell ------
     // Dynamic scheduling (vs the default static, contiguous-per-thread split)
@@ -395,6 +400,8 @@ public:
         // Write back the ion mass densities. The element's mass density follows its number density,
         // which the solver only changes for C and O (atoms exchanged with CO). The ion fractions are
         // renormalized over the advected ions so that a reduced network keeps the element's mass.
+        // Unbiased rounding : slow reactions can be under the precision of the ions during a timestep.
+        rand::CellRandom rand_gen(rounding_seed, iCell, lmesh);
         for (int i = 1; i < MAX_ELEMENTS; ++i) {
           if (ions2passive[i] == -1) continue; // Skip elements not in network
           if (n_and_ion_fracs_loc.n_element[i] == 0) continue; // Element absent from the cell
@@ -404,7 +411,7 @@ public:
             x_sum += n_and_ion_fracs_loc[i].ion_fracs[j];
           for (int j = 0; j < nions_and_molecules[i]; ++j) {
             int index = ions2passive[i] + j;
-            Uout_passive.at(iCell, index) = rho_elem * n_and_ion_fracs_loc[i].ion_fracs[j] / x_sum;
+            Uout_passive.at(iCell, index) = stochastic_round(rho_elem * n_and_ion_fracs_loc[i].ion_fracs[j] / x_sum, rand_gen.drand());
           }
         }
 
@@ -417,7 +424,7 @@ public:
         }
 
         if (include_CO) {
-          Uout_CO.at(iCell, 0) = nCO * (elements[6].atomic_mass + elements[8].atomic_mass) / code2amu_cc;
+          Uout_CO.at(iCell, 0) = stochastic_round(nCO * (elements[6].atomic_mass + elements[8].atomic_mass) / code2amu_cc, rand_gen.drand());
         }
 
         const real_t p_thermal_new = Units::physical_to_supercomoving<Units::Pressure>(
