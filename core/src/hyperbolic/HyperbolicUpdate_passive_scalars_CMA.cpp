@@ -1,4 +1,5 @@
 #include "hyperbolic/HyperbolicUpdate_base.h"
+#include "hyperbolic/scheme/THINC.h"
 #include "foreach_cell/ForeachCell_utils.h"
 #include "misc/Dyablo_assert.h"
 #include "mpi/GhostCommunicator_partial_blocks.h"
@@ -29,6 +30,9 @@ struct CMA_MassFractions
  * fraction X = rho_scalar/rho of the gas crossing the face. HyperbolicUpdate_passive_scalars uses the mean X
  * of the upwind cell. Here, X is reconstructed at the face with a minmod slope.
  *
+ * With passive_scalars/thinc, X is reconstructed with a sharp THINC profile (see scheme/THINC.h) at the faces where the
+ * hydro solver used one for rho. Otherwise the gas on both sides of a sharp jump of density is still mixed.
+ *
  * The slopes are limited independently, so the reconstructed X of the ions do not sum to 1 anymore.
  * CMA (Plewa & Muller 1999, A&A 342, 179) renormalizes them, for the species in passive_scalars/cma_species :
  *  1. the ions of an element are rescaled to sum to the reconstructed X of the element
@@ -49,6 +53,7 @@ private:
   ForeachCell& foreach_cell;
   Timers& timers;
   int ndim;
+  THINC thinc;
 
   std::vector<std::string> scalars; // Species sorted by element, then the other scalars
   int n_elements;
@@ -61,7 +66,8 @@ public:
           Timers& timers)
   : foreach_cell(foreach_cell),
     timers(timers),
-    ndim(configMap.getValue<int>("mesh", "ndim", 3))
+    ndim(configMap.getValue<int>("mesh", "ndim", 3)),
+    thinc(configMap, "passive_scalars")
   {
     const auto passive_scalars_names = configMap.getValue<std::vector<std::string>>("run", "passive_scalars_names");
     const auto cma_species = configMap.getValue<std::vector<std::string>>("passive_scalars", "cma_species");
@@ -123,20 +129,22 @@ public:
     const int n_scalars = this->scalars.size();
     const int n_elements = this->n_elements;
     const auto elem_begin = this->elem_begin;
+    const THINC thinc = this->thinc;
     const auto cellmetadata = foreach_cell.getCellMetaData();
 
     DYABLO_ASSERT_HOST_RELEASE(U.has_field("Flux_uL"), "Rho fluxes not present in user data : did you activate hydro/store_rho_fluxes and use a compatible hydro solver?");
+    DYABLO_ASSERT_HOST_RELEASE(!thinc.enabled() || U.has_field("thinc_faces"), "passive_scalars/thinc needs hydro/thinc");
 
     timers.get("HyperbolicUpdate_passive_scalars_CMA").start();
 
     // Must be created before the accessors : new_fields() invalidates them
     U.new_fields({"passive_scalars_outflow"});
     auto Uoutflow = U.getAccessor( {{"passive_scalars_outflow", 0}} );
-    enum VarIndex_rho { Irho, Irho_next };
-    auto Urho = U.getAccessor( {{"rho", Irho}, {"rho_next", Irho_next}} );
+    enum VarIndex_rho { Irho, Irho_next, Irho_vx, Irho_vy, Irho_vz };
+    auto Urho = U.getAccessor( {{"rho", Irho}, {"rho_next", Irho_next}, {"rho_vx", Irho_vx}, {"rho_vy", Irho_vy}, {"rho_vz", Irho_vz}} );
 
     // Flux on the left (side=-1) or right (side=1) face in direction dir is 2*dir+(side>0)
-    enum VarIndex_flux { IFlux_UL, IFlux_UR, IFlux_VL, IFlux_VR, IFlux_WL, IFlux_WR };
+    enum VarIndex_flux { IFlux_UL, IFlux_UR, IFlux_VL, IFlux_VR, IFlux_WL, IFlux_WR, IThinc_faces };
     std::vector<FieldAccessor::FieldInfo> flux_fields {
       {"Flux_uL", IFlux_UL},
       {"Flux_uR", IFlux_UR},
@@ -148,6 +156,8 @@ public:
       flux_fields.push_back({"Flux_wL", IFlux_WL});
       flux_fields.push_back({"Flux_wR", IFlux_WR});
     }
+    if( U.has_field("thinc_faces") )
+      flux_fields.push_back({"thinc_faces", IThinc_faces});
     auto Uflux = U.getAccessor( flux_fields );
 
     std::vector<FieldAccessor::FieldInfo> Uin_fields, Uout_fields;
@@ -277,13 +287,7 @@ public:
         {
           const real_t dXp = (X.R - X.C) / dR;
           const real_t dXm = (X.C - X.L) / dL;
-          real_t CMA_slope;
-          if( dXp * dXm <= 0 )
-            CMA_slope = 0;
-          else
-            CMA_slope = Kokkos::fabs(dXp) > Kokkos::fabs(dXm) ? dXm : dXp;
-
-          return X.C + 0.5 * side_up * (1-courant) * CMA_slope;
+          return X.C + 0.5 * side_up * (1-courant) * THINC::minmod( dXm, dXp );
         };
 
         // Reconstructed mass fraction of each scalar at the face
@@ -312,6 +316,63 @@ public:
             Kokkos::atomic_add( &Uout.at(iCell_n, i), drho_scalar*volume_ratio );
         };
 
+        // Neighborhoods of the cells on the left ([0]) and right ([1]) of the face, for THINC. The cells must have the same size
+        CellIndex iCell_thinc[2][3][3][3];
+        bool use_thinc = thinc.enabled() && ( int(Uflux.at(iCell, IThinc_faces)) >> (2*dir+(side>0)) ) % 2;
+        for( int c=0; c<2 && use_thinc; c++ )
+        for( int k=0; k<3; k++ )
+        for( int j=0; j<3; j++ )
+        for( int i=0; i<3; i++ )
+        {
+          if( !thinc.in_stencil( {i-1, j-1, k-1}, (ComponentIndex3D)dir ) )
+            continue;
+          const CellIndex& iCell_c = ( (c==0) == (side>0) ) ? iCell : iCell_n;
+          const CellIndex iCell_neigh = iCell_c.getNeighbor<accept_ghosts>( i-1, j-1, k-1, search_neighbor );
+          iCell_thinc[c][i][j][k] = iCell_neigh;
+          use_thinc = use_thinc && !iCell_neigh.is_boundary() && iCell_neigh.level_diff() == 0;
+        }
+
+        // Same as reconstruct() with THINC, for the sum of scalars i_begin to i_end-1
+        auto reconstruct_thinc = [&]( const CMA_MassFractions& X, int i_begin, int i_end )
+        {
+          const ComponentIndex3D dir_c = (ComponentIndex3D)dir;
+
+          // Mass fraction in the neighborhood of the left (c=0) or right (c=1) cell
+          auto get_X_thinc = [&]( int c, int i, int j, int k )
+          {
+            const CellIndex& iCell_neigh = iCell_thinc[c][i+1][j+1][k+1];
+            real_t rho_scalar = 0;
+            for( int n=i_begin; n<i_end; n++ )
+              rho_scalar += Uin.at(iCell_neigh, n);
+            return rho_scalar / Urho.at(iCell_neigh, Irho);
+          };
+
+          THINC::Profile p[2];
+          real_t X_slope[2]; // Mass fraction at the face with a minmod slope
+          for( int c=0; c<2; c++ )
+          {
+            const real_t XL = get_X_thinc( c, off_m[IX], off_m[IY], off_m[IZ] );
+            const real_t XC = get_X_thinc( c, 0, 0, 0 );
+            const real_t XR = get_X_thinc( c, off_p[IX], off_p[IY], off_p[IZ] );
+            X_slope[c] = XC + (c==0 ? 0.5 : -0.5) * THINC::minmod( XC-XL, XR-XC );
+            if( thinc.is_QQ() )
+              p[c] = thinc.fit_QQ( [&]( int i, int j, int k ) { return get_X_thinc(c, i, j, k); } );
+            else
+              p[c] = thinc.fit_1D( XL, XC, XR, dir_c, thinc.beta2 );
+          }
+
+          const THINC::Profile& p_up = p[side_up>0 ? 0 : 1]; // The upwind cell is on the left if the face is on its right
+          const bool reduces_jump = thinc.face_jump( p[0], p[1], dir_c, X_slope[0], X_slope[1] ) < Kokkos::fabs(X_slope[1]-X_slope[0]);
+          if( !reduces_jump || !p_up.is_valid() )
+            return reconstruct(X);
+
+          THINC::pos_t shift{};
+          for( int a=0; a<ndim; a++ )
+            shift[a] = 0.5 * Urho.at(iCell_up, Irho_vx+a)/rho_up * dt/size[a];
+          const real_t X_thinc = thinc.face_value( p_up, dir_c, side_up, shift );
+          return thinc.limit_outflow( X_thinc, p_up, X.C, outflow );
+        };
+
         // CMA 1. : rescale the ions of each element to sum to the reconstructed element
         real_t sum = 0, sum_face = 0; // Sum of the elements in the upwind cell, and at the face
         for( int e=0; e<n_elements; e++ )
@@ -324,10 +385,12 @@ public:
             X_elem.L += X.L;
             X_elem.C += X.C;
             X_elem.R += X.R;
-            X_face[i] = reconstruct(X);
+            X_face[i] = use_thinc ? reconstruct_thinc( X, i, i+1 ) : reconstruct(X);
             sum_ions_face += X_face[i];
           }
-          const real_t X_elem_face = reconstruct(X_elem);
+          real_t X_elem_face = sum_ions_face;
+          if( elem_begin(e+1) - elem_begin(e) > 1 )
+            X_elem_face = use_thinc ? reconstruct_thinc( X_elem, elem_begin(e), elem_begin(e+1) ) : reconstruct(X_elem);
           if( sum_ions_face > 0 ) // X_face is 0 for all the ions if the element is absent from the upwind cell
             for( int i=elem_begin(e); i<elem_begin(e+1); i++ )
               X_face[i] *= X_elem_face / sum_ions_face;
@@ -352,7 +415,8 @@ public:
         // Other scalars
         for( int i=n_species; i<n_scalars; i++ )
         {
-          X_face[i] = reconstruct( get_mass_fractions(i) );
+          const CMA_MassFractions X = get_mass_fractions(i);
+          X_face[i] = use_thinc ? reconstruct_thinc( X, i, i+1 ) : reconstruct(X);
           apply_flux( i, limiter(i) );
         }
       }

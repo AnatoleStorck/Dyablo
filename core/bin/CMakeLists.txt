@@ -85,6 +85,10 @@ configure_file(../../settings/cosmo/stromgren_cosmo.ini stromgren_cosmo.ini COPY
 configure_file(../../settings/cosmo/stromgren.ini stromgren.ini COPYONLY)
 configure_file(../../settings/cosmo/validate_stromgren.py validate_stromgren.py COPYONLY)
 
+# THINC
+configure_file(test_clump_2D.ini test_clump_2D.ini COPYONLY)
+configure_file(validate_clump.py validate_clump.py COPYONLY)
+
 # Heat conduction
 configure_file(test_heat_conduction.ini test_heat_conduction.ini COPYONLY)
 configure_file(validate_heat_conduction.py validate_heat_conduction.py COPYONLY)

@@ -234,6 +234,8 @@ public:
     // Removing additional fields from memory
     for (auto &fn: field_names)
       U.delete_field(fn);
+    if( U.has_field("thinc_faces") ) // Only used by HyperbolicUpdate_passive_scalars_CMA
+      U.delete_field("thinc_faces");
   }
 
 };

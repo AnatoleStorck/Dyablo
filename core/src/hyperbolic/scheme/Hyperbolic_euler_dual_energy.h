@@ -42,8 +42,11 @@ public:
     slope_enabled( configMap.getValue<bool>("hydro","slope_enabled", true) ),
     store_rho_fluxes( configMap.getValue<bool>("hydro","store_rho_fluxes", false) ),
     dual_energy_beta( configMap.getValue<real_t>("hydro","dual_energy_beta", 0.01) ),
-    cosmo_manager( configMap )
-  { }
+    cosmo_manager( configMap ),
+    thinc( configMap, "hydro" )
+  {
+    DYABLO_ASSERT_HOST_RELEASE( !thinc.enabled() || slope_enabled, "hydro/thinc needs hydro/slope_enabled" );
+  }
 
   /**
    * @brief Solves hydro for one step using the euler method
@@ -57,6 +60,7 @@ public:
     int ndim = this->ndim;
     bool slope_enabled = this->slope_enabled;
     bool store_rho_fluxes = this->store_rho_fluxes;
+    const THINC thinc = this->thinc;
     real_t gamma0 = this->gamma0;
     real_t smallp = this->smallp;
     real_t dual_energy_beta = this->dual_energy_beta;
@@ -74,7 +78,8 @@ public:
       IFlux_VL,
       IFlux_VR,
       IFlux_WL,
-      IFlux_WR
+      IFlux_WR,
+      IThinc_faces
     };
 
     FieldAccessor Urho_flux;
@@ -92,6 +97,10 @@ public:
         field_names.insert({"Flux_wL", "Flux_wR"});
         UFlux_fields.push_back({"Flux_wL", IFlux_WL});
         UFlux_fields.push_back({"Flux_wR", IFlux_WR});
+      }
+      if( thinc.enabled() ) { // Faces where THINC was used, for the passive scalars
+        field_names.insert("thinc_faces");
+        UFlux_fields.push_back({"thinc_faces", IThinc_faces});
       }
 
       U.new_fields(field_names);
@@ -130,11 +139,21 @@ public:
 
     int nb_ghosts = slope_enabled ? 2 : 1;
     PatchArray::Ref Qpatch_ = foreach_cell.reserve_patch_tmp("Qpatch", nb_ghosts, nb_ghosts, (ndim == 3)?nb_ghosts:0, State_traits<PrimState>::nvars);
+    PatchArray::Ref Rho_, Profiles_; // Density of the cells and its profile for THINC
+    if( thinc.enabled() )
+      Rho_ = foreach_cell.reserve_patch_tmp("Rho", 2, 2, (ndim == 3)?2:0, 1);
+    if( thinc.is_QQ() )
+      Profiles_ = foreach_cell.reserve_patch_tmp("Profiles", 1, 1, (ndim == 3)?1:0, THINC::Profile_nvars);
 
     foreach_cell.foreach_patch( "Hyperbolic_euler_dual_energy::update",
       PATCH_LAMBDA( const ForeachCell::Patch& patch )
     {
       PatchArray Qpatch = patch.allocate_tmp(Qpatch_);
+      PatchArray Rho, Profiles;
+      if( thinc.enabled() )
+        Rho = patch.allocate_tmp(Rho_);
+      if( thinc.is_QQ() )
+        Profiles = patch.allocate_tmp(Profiles_);
 
       patch.foreach_cell( Qpatch,
         CELL_LAMBDA( const CellIndex& iCell_Qpatch )
@@ -212,7 +231,16 @@ public:
 
         const PrimState q = policy.consToPrim( u );
         policy.setPrimState( Qpatch, iCell_Qpatch, q );
+        if( thinc.enabled() )
+          thinc.set_rho( Rho, iCell_Qpatch, q, level_diff==0 && !CellIndex::is_boundary(iCell_Uin_status) );
       });
+
+      if( thinc.is_QQ() )
+        patch.foreach_cell( Profiles,
+          CELL_LAMBDA( const CellIndex& iCell_Profiles )
+        {
+          thinc.fit_rho( Rho, Profiles, iCell_Profiles );
+        });
 
       patch.foreach_cell( Uout.getShape(),
         KOKKOS_LAMBDA( const CellIndex& iCell_Uout )
@@ -249,6 +277,22 @@ public:
         CellIndex iCell_Qpatch = Qpatch.getShape().convert_index(iCell_Uout, search_local, CellIndex::Status::LOCAL_TO_BLOCK);
         PrimState qC0 = policy.getPrimState( Qpatch, iCell_Qpatch );
         auto size_C0 = cellmetadata.getCellSize(iCell_Uout);
+
+        int thinc_faces = 0; // Faces where THINC was used : bit 2*dir for the left face, 2*dir+1 for the right one
+
+        // Use THINC for the density at the face between iCell_L and its right neighbor, see THINC::reconstruct_rho()
+        auto reconstruct_thinc = [&]( const CellIndex& iCell_L, ComponentIndex3D dir,
+                                      const PrimState& qL0, const PrimState& qR0, PrimState& qL, PrimState& qR ) -> bool
+        {
+          const THINC::pos_t dtdx{ dt/size_C0[IX], dt/size_C0[IY], dt/size_C0[IZ] };
+          if( !thinc.reconstruct_rho( Rho, Profiles, iCell_L, dir, dtdx, qL0, qR0, qL, qR ) )
+            return false;
+
+          // e_int must be consistent with the pressure and the new density
+          qL.eint = qL.p / ((gamma0 - 1.0) * qL.rho);
+          qR.eint = qR.p / ((gamma0 - 1.0) * qR.rho);
+          return true;
+        };
 
         auto process_dir = [&](const CellIndex &iCell_Uin, const CellIndex &iCell_Qpatch, ComponentIndex3D dir) {
           // Getting centered value and slope
@@ -300,6 +344,8 @@ public:
 
                 // Reconstructing
                 PrimState qL = qL0 + 0.5 * slope_L;
+                if( thinc.enabled() && reconstruct_thinc( iCell_Qpatch_m, dir, qL0, qC0, qL, qC ) )
+                  thinc_faces |= 1 << (2*dir);
 
                 // Solving
                 fluxL = policy.riemann_solver(qL, qC, dir, ustarL);
@@ -351,6 +397,8 @@ public:
 
                 // Reconstructing
                 PrimState qR = qR0 - 0.5 * slope_R;
+                if( thinc.enabled() && reconstruct_thinc( iCell_Qpatch, dir, qC0, qR0, qC, qR ) )
+                  thinc_faces |= 1 << (2*dir+1);
 
                 // Solving
                 fluxR = policy.riemann_solver(qC, qR, dir, ustarR);
@@ -403,6 +451,8 @@ public:
         if (ndim == 3)
            du += process_dir(iCell_Uout, iCell_Qpatch, IZ);
         policy.atomic_addConsState(Uout, iCell_Uout, du);
+        if( store_rho_fluxes && thinc.enabled() )
+          Urho_flux.at(iCell_Uout, IThinc_faces) = thinc_faces;
       });
     });
 
@@ -500,6 +550,7 @@ private:
   bool store_rho_fluxes;
   real_t dual_energy_beta;
   CosmoManager cosmo_manager;
+  THINC thinc;
 };
 
 } // namespace dyablo

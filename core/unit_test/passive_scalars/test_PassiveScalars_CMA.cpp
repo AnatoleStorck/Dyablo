@@ -3,8 +3,11 @@
  *
  * - blast : AMR blast (2D/3D) with patches of metallicity and ionization, and a dye that is not in cma_species.
  *   The species must sum to rho, stay positive, and keep a uniform abundance of He. All the scalars must be conserved.
+ *   With all the types of passive_scalars/thinc.
+ * - clump : a dense clump of H advected in He must be less mixed with passive_scalars/thinc, and keep its shape
  * - advection : a dye advected by a uniform flow must be less diffused than with HydroUpdate_passive_scalars
  * - invalid_inputs : wrong cma_species, or a remap that does not conserve the sum
+ * - invalid_thinc : passive_scalars/thinc without hydro/thinc
  * - invalid_sum : species that do not sum to rho
  * - stochastic_round : the rounding of the scalars must be unbiased
  **/
@@ -51,8 +54,8 @@ struct TestSetup
   std::vector<std::string> names;
   std::vector<std::string> hydro_names = {"rho", "e_tot", "rho_vx", "rho_vy", "rho_vz", "e_int"};
 
-  TestSetup( int ndim, int level_min, int level_max )
-  : configMap( base_config + ( ndim == 2 ? "[mesh]\nndim=2\n[amr]\nbx=4\nby=4\nbz=1\n"
+  TestSetup( int ndim, int level_min, int level_max, const std::string& extra_config = "" )
+  : configMap( base_config + extra_config + ( ndim == 2 ? "[mesh]\nndim=2\n[amr]\nbx=4\nby=4\nbz=1\n"
                                          : "[mesh]\nndim=3\n[amr]\nbx=4\nby=4\nbz=4\n" ) ),
     amr_mesh( ndim, std::array<bool,3>{true, true, true}, level_min, level_max ), // Periodic
     foreach_cell( amr_mesh, configMap ),
@@ -125,9 +128,15 @@ struct TestSetup
   }
 };
 
-void test_blast( int ndim )
+// Enable THINC for rho and for the passive scalars
+std::string thinc_config( const std::string& type )
 {
-  TestSetup setup( ndim, 3, 5 );
+  return "[hydro]\nthinc=" + type + "\n[passive_scalars]\nthinc=" + type + "\n";
+}
+
+void test_blast( int ndim, const std::string& thinc = "none" )
+{
+  TestSetup setup( ndim, 3, 5, thinc_config(thinc) );
   UserData& U = setup.U;
   InitialConditionsFactory::make_instance( "blast", setup.configMap, setup.foreach_cell, setup.timers )->init( U );
 
@@ -249,10 +258,98 @@ real_t advection_error( const std::string& updater_id )
   return error / (64*64);
 }
 
+struct ClumpErrors
+{
+  real_t mixing;  // Mean of X_He in H
+  real_t density; // Relative L1 error on rho, compared to the clump moved without deformation
+};
+
+// Advect a dense clump of H in He at constant pressure
+ClumpErrors clump_errors( const std::string& thinc )
+{
+  const real_t vx = 2, vy = 1;
+  TestSetup setup( 2, 4, 4, thinc_config(thinc) ); // 64x64 cells
+  UserData& U = setup.U;
+  U.new_fields( std::set<std::string>(setup.hydro_names.begin(), setup.hydro_names.end()) );
+  U.new_fields<passive_scalar_t>( std::set<std::string>(setup.names.begin(), setup.names.end()) );
+
+  auto cells = setup.foreach_cell.getCellMetaData();
+  {
+    auto Us = setup.get_scalars();
+    auto Uh = U.getAccessor( {{"rho", 0}, {"e_tot", 1}, {"rho_vx", 2}, {"rho_vy", 3}, {"rho_vz", 4}, {"e_int", 5}} );
+    setup.foreach_cell.foreach_cell( "init_clump", U.getShape(),
+      KOKKOS_LAMBDA( const CellIndex& iCell )
+    {
+      const auto pos = cells.getCellCenter(iCell);
+      const real_t r = Kokkos::hypot( pos[IX]-0.5, pos[IY]-0.5 );
+      const bool in_clump = r < 0.15;
+      const real_t rho = in_clump ? 100 : 1, e_int = 1;
+      Uh.at(iCell, 0) = rho;
+      Uh.at(iCell, 1) = e_int + 0.5*rho*(vx*vx + vy*vy);
+      Uh.at(iCell, 2) = rho*vx;
+      Uh.at(iCell, 3) = rho*vy;
+      Uh.at(iCell, 4) = 0;
+      Uh.at(iCell, 5) = e_int;
+      for( int i=0; i<NB_SCALARS; i++ )
+        Us.at(iCell, i) = 0;
+      Us.at(iCell, in_clump ? IH_I : IHE_I) = rho;
+      Us.at(iCell, IDYE) = in_clump ? rho : 0;
+    });
+  }
+
+  const real_t time = setup.run( "HydroUpdate_passive_scalars_CMA", 300 );
+
+  auto Us = setup.get_scalars();
+  auto Uh = U.getAccessor( {{"rho", 0}} );
+  real_t mixed_local = 0, mixed = 0, drho_local = 0, drho = 0, rho_local = 0, rho_tot = 0, sum_error = 0;
+  setup.foreach_cell.reduce_cell( "clump_errors", U.getShape(),
+    KOKKOS_LAMBDA( const CellIndex& iCell, real_t& mixed, real_t& drho, real_t& rho_tot, real_t& sum_error )
+  {
+    const real_t rho = Uh.at(iCell, 0);
+    const real_t X_H = Us.at(iCell, IH_I)/rho, X_He = Us.at(iCell, IHE_I)/rho;
+    mixed += rho*X_H*X_He / (64*64);
+    sum_error = Kokkos::fmax( sum_error, Kokkos::fabs(X_H + X_He - 1) );
+    sum_error = Kokkos::fmax( sum_error, Kokkos::fmax(-X_H, -X_He) );
+
+    // Distance to the center of the clump, in the periodic box
+    const auto pos = cells.getCellCenter(iCell);
+    const real_t dx = pos[IX] - 0.5 - vx*time, dy = pos[IY] - 0.5 - vy*time;
+    const real_t r = Kokkos::hypot( dx - Kokkos::round(dx), dy - Kokkos::round(dy) );
+    drho += Kokkos::fabs( rho - (r < 0.15 ? 100 : 1) );
+    rho_tot += rho;
+  }, Kokkos::Sum<real_t>(mixed_local), Kokkos::Sum<real_t>(drho_local), Kokkos::Sum<real_t>(rho_local), Kokkos::Max<real_t>(sum_error) );
+  EXPECT_LT( sum_error, 3e-7 ) << "The species do not sum to rho, or are negative";
+
+  const MpiComm& comm = GlobalMpiSession::get_comm_world();
+  comm.MPI_Allreduce( &mixed_local, &mixed, 1, MpiComm::MPI_Op_t::SUM );
+  comm.MPI_Allreduce( &drho_local, &drho, 1, MpiComm::MPI_Op_t::SUM );
+  comm.MPI_Allreduce( &rho_local, &rho_tot, 1, MpiComm::MPI_Op_t::SUM );
+  return { mixed / setup.total_mass(IH_I), drho / rho_tot };
+}
+
 } // namespace
 
 TEST( Test_PassiveScalars_CMA, blast_2D ) { test_blast( 2 ); }
 TEST( Test_PassiveScalars_CMA, blast_3D ) { test_blast( 3 ); }
+
+TEST( Test_PassiveScalars_CMA, blast_2D_thinc_1D ) { test_blast( 2, "1D" ); }
+TEST( Test_PassiveScalars_CMA, blast_3D_thinc_1D ) { test_blast( 3, "1D" ); }
+TEST( Test_PassiveScalars_CMA, blast_2D_thinc_QQ ) { test_blast( 2, "QQ" ); }
+TEST( Test_PassiveScalars_CMA, blast_3D_thinc_QQ ) { test_blast( 3, "QQ" ); }
+
+TEST( Test_PassiveScalars_CMA, clump )
+{
+  const ClumpErrors none = clump_errors( "none" );
+  for( const std::string& thinc : {"1D", "QQ"} )
+  {
+    const ClumpErrors errors = clump_errors( thinc );
+    std::cout << "THINC " << thinc << " : mean X_He in H " << errors.mixing << " (without THINC " << none.mixing << ")"
+              << ", error on rho " << errors.density << " (without THINC " << none.density << ")" << std::endl;
+    EXPECT_LT( errors.mixing, 0.5 * none.mixing );
+    // Fails if the motion along the face is ignored : the clump is cut into sharp stripes
+    EXPECT_LT( errors.density, 0.6 * none.density );
+  }
+}
 
 TEST( Test_PassiveScalars_CMA, advection )
 {
@@ -285,6 +382,14 @@ TEST( Test_PassiveScalars_CMA, invalid_inputs )
   EXPECT_THROW( make_updater( names + "[passive_scalars]\ncma_species=fH_I,fH_II,dye\n" ), std::runtime_error );
   // The linear remap does not conserve the sum of the species
   EXPECT_THROW( make_updater( names + "[passive_scalars]\ncma_species=fH_I,fH_II\n[amr]\nremap=MapUserData_linear\n" ), std::runtime_error );
+}
+
+TEST( Test_PassiveScalars_CMA, invalid_thinc )
+{
+  TestSetup setup( 2, 3, 3, "[passive_scalars]\nthinc=QQ\n" );
+  InitialConditionsFactory::make_instance( "blast", setup.configMap, setup.foreach_cell, setup.timers )->init( setup.U );
+  setup.U.new_fields<passive_scalar_t>( std::set<std::string>(setup.names.begin(), setup.names.end()) );
+  EXPECT_THROW( setup.run( "HydroUpdate_passive_scalars_CMA", 1 ), std::runtime_error );
 }
 
 TEST( Test_PassiveScalars_CMA, invalid_sum )

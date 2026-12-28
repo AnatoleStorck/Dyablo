@@ -6,6 +6,9 @@
  * - Execute HyperbolicUpdate for a few iterations
  * - Check that the total mass and energy are conserved
  * 
+ * Same for the solvers with hydro/thinc, on a dense supersonic clump moving through the AMR levels.
+ * The density must also stay above the one of the surrounding gas.
+ * 
  * Target conservativity for each HyperbolicUpdate kernel can be 
  * personalized in expected_conservativity_percent()
  * Generate vizualization output files with the same name for 
@@ -119,7 +122,7 @@ std::shared_ptr<AMRmesh> init_amr_mesh( ConfigMap& configMap )
   return std::make_shared<AMRmesh>( ndim, periodic, amr_level_min, amr_level_max );
 }
 
-void run_test(int ndim, std::string HyperbolicUpdate_id ) {
+void run_test(int ndim, std::string HyperbolicUpdate_id, const std::string& thinc = "none" ) {
   std::cout << "// =========================================\n";
   std::cout << "// Testing " << HyperbolicUpdate_id << "\n";
   std::cout << "// =========================================\n";
@@ -161,6 +164,19 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
         "use_block_data=yes\n"
         "\n";
   }
+
+  if( thinc != "none" )
+    configmap_str +=
+        "[hydro]\n"
+        "thinc=" + thinc + "\n"
+        "store_rho_fluxes=true\n"
+        "[blast]\n"
+        "density_in=100\n"
+        "density_out=1\n"
+        "pressure_in=1\n"
+        "pressure_out=1\n"
+        "velocity_in=40,40,40\n"
+        "velocity_out=40,40,40\n";
 
   ConfigMap configMap(configmap_str);
 
@@ -250,6 +266,7 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
 
 
   DiagosticsFunctor diags(foreach_cell);
+  real_t nb_thinc_faces = 0;
   {
     // Computing initial mass and energy
     std::cout << " . Computing initial quantities" << std::endl;
@@ -282,6 +299,20 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
       }
 
       updater->update(U, scalar_data); 
+
+      if( thinc != "none" )
+      {
+        auto Uthinc = U.getAccessor( {{"thinc_faces", 0}} );
+        foreach_cell.reduce_cell( "count_thinc_faces", Uthinc.getShape(),
+          KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell, real_t& count )
+        {
+          for( int faces = Uthinc.at(iCell, 0); faces > 0; faces /= 2 )
+            count += faces % 2;
+        }, nb_thinc_faces );
+        for( const std::string& field : U.getEnabledFields() )
+          if( field.starts_with("Flux_") || field == "thinc_faces" )
+            U.delete_field( field );
+      }
 
       U.move_field( "rho", "rho_next" ); 
       U.move_field( "e_tot", "e_tot_next" ); 
@@ -324,6 +355,21 @@ void run_test(int ndim, std::string HyperbolicUpdate_id ) {
     real_t percent_threshold = expected_conservativity_percent(HyperbolicUpdate_id);
     EXPECT_LT(fabs(pct_M), percent_threshold) << "Mass is not conserved at less than " << percent_threshold << "% !";
     EXPECT_LT(fabs(pct_E), percent_threshold) << "Energy is not conserved at less than " << percent_threshold << "% !";
+    if( thinc != "none" )
+    {
+      real_t nb_thinc_faces_tot = 0;
+      GlobalMpiSession::get_comm_world().MPI_Allreduce(&nb_thinc_faces, &nb_thinc_faces_tot, 1, MpiComm::MPI_Op_t::SUM);
+      EXPECT_GT(nb_thinc_faces_tot, 0) << "THINC was not used";
+
+      auto Urho = U.getAccessor( {{"rho", 0}} );
+      real_t rho_min = 1;
+      foreach_cell.reduce_cell( "rho_min", Urho.getShape(),
+        KOKKOS_LAMBDA( const ForeachCell::CellIndex& iCell, real_t& rho_min )
+      {
+        rho_min = Kokkos::fmin( rho_min, Urho.at(iCell, 0) );
+      }, Kokkos::Min<real_t>(rho_min) );
+      EXPECT_GT(rho_min, 1 - 1e-6) << "The density went under the initial minimum";
+    }
   }
 
 }
@@ -352,5 +398,27 @@ INSTANTIATE_TEST_SUITE_P(
           (std::get<0>(info.param) == 2 ? std::string("2D") : std::string("3D"))
           + "_" + std::get<1>(info.param);
       return name;
+    }
+);
+
+class Test_Conservativity_THINC
+  : public testing::TestWithParam<std::tuple<int, std::string, std::string>>
+{};
+
+TEST_P(Test_Conservativity_THINC, mass_and_energy_conserved)
+{
+  auto [ndim, id, thinc] = GetParam();
+  dyablo::run_test(ndim, id, thinc);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Test_Conservativity_THINC, Test_Conservativity_THINC,
+    testing::Combine(
+        testing::Values(2,3),
+        testing::Values("HydroUpdate_euler", "HydroUpdate_euler_dual_energy"),
+        testing::Values("1D", "QQ")
+    ),
+    [](const testing::TestParamInfo<Test_Conservativity_THINC::ParamType>& info) {
+      return std::to_string(std::get<0>(info.param)) + "D_" + std::get<1>(info.param) + "_" + std::get<2>(info.param);
     }
 );

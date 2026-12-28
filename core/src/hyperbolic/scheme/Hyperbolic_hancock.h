@@ -5,6 +5,7 @@
 #include "mpi/GhostCommunicator_partial_blocks.h"
 #include "foreach_cell/ForeachCell_utils.h"
 #include "hyperbolic/policy/HyperbolicPolicy_base.h"
+#include "hyperbolic/scheme/THINC.h"
 #include "states/State_Ops.h"
 
 
@@ -39,7 +40,10 @@ public:
     gamma0( configMap.getValue<real_t>("hydro","gamma0", 1.4) ),
     smallr( configMap.getValue<real_t>("hydro","smallr", 1e-10) ),
     smallp( configMap.getValue<real_t>("hydro","smallp", 1e-10) )
-  { }
+  {
+    if( configMap.hasValue("hydro", "thinc") && configMap.getValue<THINCType>("hydro", "thinc") != THINC_NONE )
+      std::cout << "WARNING : hydro/thinc is ignored by the hancock solvers : it needs HydroUpdate_euler or HydroUpdate_euler_dual_energy" << std::endl;
+  }
 
   /**
    * @brief Solves hydro for one step using the euler method

@@ -108,6 +108,10 @@ dyablo_add_test(utest_HyperbolicConservativity ON
   hyperbolic/test_HyperbolicConservativity.cpp
   main.cpp)
 
+dyablo_add_test(utest_THINC OFF
+  hyperbolic/test_THINC.cpp
+  main.cpp)
+
 dyablo_add_test(utest_States ON
   states/test_States.cpp
   main.cpp)
