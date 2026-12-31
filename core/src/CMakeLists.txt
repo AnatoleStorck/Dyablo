@@ -144,4 +144,7 @@ if (DYABLO_USE_PRISM)
     target_link_libraries( dyablo_plugins PRIVATE dyablo::PRISM )
 endif()
 
-
+# The kernels of the hyperbolic solvers are not fully inlined with the default limit of GCC, and are slower (up to 1.7x)
+if( CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT Kokkos_ENABLE_CUDA )
+  target_compile_options( dyablo_plugins PRIVATE --param=inline-unit-growth=200 )
+endif()
