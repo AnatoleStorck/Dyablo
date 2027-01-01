@@ -26,7 +26,7 @@ constexpr real_t BPASS_E_MAX_EV = 500.0;
 
 class ParticleUpdate_radiative_feedback_BPASS : public ParticleUpdate {
 private:
-  using SpawnRatePerMass = decltype( 1/(Units::s() * Units::kg()) );
+  using SpawnRatePerMass = decltype( Units::photon()/(Units::s() * Units::kg()) );
 
 public:
   using pos_t = Kokkos::Array<real_t, 3>;
@@ -134,7 +134,7 @@ public:
 
     // Converts photons/s/Msun to photons/time/mass in (supercomoving) code units
     const real_t rate_to_code = Units::physical_to_supercomoving<SpawnRatePerMass>(
-      Units::constant_to_code_units( 1/(Units::s() * Units::solar_mass()) ),
+      Units::constant_to_code_units( Units::photon()/(Units::s() * Units::solar_mass()) ),
       aexp
     );
 

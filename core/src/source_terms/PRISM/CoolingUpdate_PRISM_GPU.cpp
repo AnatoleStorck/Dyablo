@@ -63,8 +63,8 @@ template< typename Policy >
 class CoolingUpdate_PRISM_GPU : public SourceUpdate
 {
 private:
-  using NumberDensity = decltype( 1/Units::m3() );
-  using PhotonFlux    = decltype( 1/(Units::m2()*Units::s()) );
+  using PhotonNumberDensity = Units::PhotonNumberDensity;
+  using PhotonFlux          = Units::PhotonFlux;
 
   ForeachCell& foreach_cell;
   Timers& timers;
@@ -320,10 +320,10 @@ public:
     // mass densities [amu/cm^3], photon densities [1/cm^3] and photon fluxes [1/cm^2/s]
     const real_t code2amu_cc = Units::supercomoving_to_physical<Units::Density>(
       code_density.convert_to(Units::amu() / Units::cm3()), aexp );
-    const real_t code2phot_cc = Units::supercomoving_to_physical<NumberDensity>(
-      Units::code_units().getUnit<NumberDensity>().convert_to(1 / Units::cm3()), aexp );
+    const real_t code2phot_cc = Units::supercomoving_to_physical<PhotonNumberDensity>(
+      Units::code_units().getUnit<PhotonNumberDensity>().convert_to(Units::photon() / Units::cm3()), aexp );
     const real_t code2phot_flux = Units::supercomoving_to_physical<PhotonFlux>(
-      Units::code_units().getUnit<PhotonFlux>().convert_to(1 / (Units::cm2() * Units::s())), aexp );
+      Units::code_units().getUnit<PhotonFlux>().convert_to(Units::photon() / (Units::cm2() * Units::s())), aexp );
 
     const real_t gamma0 = this->policy_params.policy_params.gamma0;
     const bool dual_energy = this->dual_energy;

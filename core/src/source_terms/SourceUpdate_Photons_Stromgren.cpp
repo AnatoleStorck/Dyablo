@@ -12,7 +12,7 @@ private:
   ForeachCell& foreach_cell;
   real_t source_position, spawn_rate_physical, a_stop_emission;
 
-  using SpawnRate = decltype( 1/Units::s() );
+  using SpawnRate = Units::PhotonRate;
  
 public:
   SourceUpdate_Photons_Stromgren(

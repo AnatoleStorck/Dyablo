@@ -32,6 +32,10 @@ if source_term == "ParticleUpdate_radiative_feedback_BPASS":
     KYR_S = 1e3 * 365 * 86400  # A year is 365 days in dyablo
     stars = "simple_particles:1"
     photon_rate_groups = photon_rates_per_Msun(config.getfloat(stars, "metallicity")) * config.getfloat(stars, "birth_mass") * KYR_S
+    # Photons are counted in units of photon_rate * 1 kyr
+    value, unit = config.get("units", "photon_rate").split()
+    assert unit == "/s"
+    photon_rate_groups = photon_rate_groups / (float(value) * KYR_S)
 else:
     # The photon rate is split evenly between the radiation groups
     photon_rate = config.getfloat(f"star_feedback:{feedback_uid}", "photon_rate")

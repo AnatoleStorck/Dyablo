@@ -15,7 +15,7 @@ private:
   real_t spawn_rate;
   real_t c_rad;
 
-  using SpawnRate = decltype( 1/Units::Time(0) );
+  using SpawnRate = Units::PhotonRate;
 
 public:
   SourceUpdate_Photons_Beam(

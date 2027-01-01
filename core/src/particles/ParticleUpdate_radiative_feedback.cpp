@@ -15,7 +15,7 @@ namespace dyablo {
  */
 class ParticleUpdate_radiative_feedback : public ParticleUpdate {
 private:
-  using SpawnRate = decltype( 1/Units::s() );
+  using SpawnRate = Units::PhotonRate;
 
 public:
   using pos_t = Kokkos::Array<real_t, 3>;

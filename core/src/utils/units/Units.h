@@ -38,7 +38,7 @@ constexpr real_t pow_int(real_t x, int exp)
  * - (Using SI as arbitrary common unit is only internal implementation details, 
  *    besides SI really is the only true real unit system)
  */
-template<int Time=0, int Length=0, int Mass=0, int Current=0, int Temperature=0, int mol=0, int LuminousIntensity=0>
+template<int Time=0, int Length=0, int Mass=0, int Current=0, int Temperature=0, int mol=0, int LuminousIntensity=0, int Photon=0>
 class Unit
 {
 public:
@@ -122,8 +122,8 @@ struct Unit_traits
     constexpr static bool is_unit = false;
 };
 
-template< int T, int L, int M, int C, int Temp, int Mol, int LI >
-struct Unit_traits<Unit<T, L, M, C, Temp, Mol, LI>>
+template< int T, int L, int M, int C, int Temp, int Mol, int LI, int Ph >
+struct Unit_traits<Unit<T, L, M, C, Temp, Mol, LI, Ph>>
 {
     constexpr static bool is_unit = true;
     constexpr static int Time_exp = T;
@@ -133,6 +133,7 @@ struct Unit_traits<Unit<T, L, M, C, Temp, Mol, LI>>
     constexpr static int Temp_exp = Temp;
     constexpr static int Mol_exp = Mol;
     constexpr static int LuminousIntensity_exp = LI;
+    constexpr static int Photon_exp = Ph;
 };
 
 /// Is type a unit or not?
@@ -210,6 +211,9 @@ DEFINE_UNIT( Ampere     , Unit<0,0,0,1>        (1) );
 DEFINE_UNIT( Kelvin     , Unit<0,0,0,0,1>      (1) );
 DEFINE_UNIT( mol        , Unit<0,0,0,0,0,1>    (1) );
 DEFINE_UNIT( candela    , Unit<0,0,0,0,0,0,1>  (1) );
+
+// Give photons their own dimension to scale the radiation fields independently
+DEFINE_UNIT( photon     , Unit<0,0,0,0,0,0,0,1>(1) );
 
 // Unit multiplicators
 DEFINE_UNIT( one        , Unit<>(1) );
@@ -298,6 +302,7 @@ using Current       = Unit<0,0,0,1>;
 using Temperature   = Unit<0,0,0,0,1>;
 using Mol           = Unit<0,0,0,0,0,1>;
 using LuminousIntensity= Unit<0,0,0,0,0,0,1>;
+using Photon        = Unit<0,0,0,0,0,0,0,1>;
 
 using Area          = decltype( m2() );
 using Volume        = decltype( m3() );
@@ -308,6 +313,9 @@ using Energy        = decltype( J() );
 using EnergyDensity = decltype( J()/m3() );
 using Pressure      = decltype( Pa() );
 using NumberDensity = decltype( 1/m3() );
+using PhotonRate    = decltype( photon()/s() );
+using PhotonFlux    = decltype( photon()/(m2()*s()) );
+using PhotonNumberDensity = decltype( photon()/m3() );
 
 
 class UnitSystem
@@ -320,12 +328,13 @@ protected:
     Unit<0,0,0,0,1> temp;
     Unit<0,0,0,0,0,1> mol;
     Unit<0,0,0,0,0,0,1> luminousIntensity;
+    Unit<0,0,0,0,0,0,0,1> photon;
 
 public:
     UnitSystem( Unit<1> time = Units::second(), Unit<0,1> length = Units::meter(), Unit<0,0,1> mass = Units::kg(), 
-                Unit<0,0,0,1> current = Units::Ampere(), Unit<0,0,0,0,1> temp = Units::Kelvin(), Unit<0,0,0,0,0,1> mol = Units::mol(), Unit<0,0,0,0,0,0,1> luminousIntensity = Units::candela() )
+                Unit<0,0,0,1> current = Units::Ampere(), Unit<0,0,0,0,1> temp = Units::Kelvin(), Unit<0,0,0,0,0,1> mol = Units::mol(), Unit<0,0,0,0,0,0,1> luminousIntensity = Units::candela(), Unit<0,0,0,0,0,0,0,1> photon = Units::photon() )
     : time(time), length(length), mass(mass), 
-      current(current), temp(temp), mol(mol), luminousIntensity(luminousIntensity)
+      current(current), temp(temp), mol(mol), luminousIntensity(luminousIntensity), photon(photon)
     {}
 
     template<typename Unit_t>
@@ -340,7 +349,8 @@ public:
              * current  .pow<traits::Current_exp>()
              * temp     .pow<traits::Temp_exp>()
              * mol      .pow<traits::Mol_exp>()
-             * luminousIntensity.pow<traits::LuminousIntensity_exp>();
+             * luminousIntensity.pow<traits::LuminousIntensity_exp>()
+             * photon   .pow<traits::Photon_exp>();
     }
 };
 

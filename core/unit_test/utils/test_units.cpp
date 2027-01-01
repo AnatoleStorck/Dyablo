@@ -31,6 +31,25 @@ TEST( test_units, string_conversion )
     EXPECT_ANY_THROW( parse_unit<Unit<1>>("10") );
 }
 
+TEST( test_units, photon_code_units )
+{
+    using namespace dyablo::Units;
+
+    PhotonRate photon_rate = parse_unit<PhotonRate>("1e50 / s");
+    UnitSystem code_units( Myr(), kpc(), Msun(), Ampere(), Kelvin(), mol(), candela(), photon_rate * Myr() );
+
+    // Photon units are scaled...
+    real_t N = 1e50 * Myr().convert_to(s());
+    EXPECT_DOUBLE_EQ( 1e50, code_units.getUnit<PhotonRate>().convert_to(photon()/s()) );
+    EXPECT_DOUBLE_EQ( N,    code_units.getUnit<PhotonNumberDensity>().convert_to(photon()/(kpc()*kpc()*kpc())) );
+    EXPECT_DOUBLE_EQ( N,    code_units.getUnit<PhotonFlux>().convert_to(photon()/(kpc()*kpc()*Myr())) );
+    // ... but not the others
+    EXPECT_DOUBLE_EQ( 1, code_units.getUnit<NumberDensity>().convert_to(1/(kpc()*kpc()*kpc())) );
+
+    // Photons are counted one by one by default
+    EXPECT_DOUBLE_EQ( 1, UnitSystem().getUnit<PhotonNumberDensity>().convert_to(photon()/m3()) );
+}
+
 TEST( test_units, string_conversion_coherent )
 {
     using namespace dyablo::Units;

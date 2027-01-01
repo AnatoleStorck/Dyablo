@@ -195,7 +195,7 @@ public:
         N_table[iz * n_groups + g] = prefactor * photon_flux[g];
     }
 
-    per_cm3_in_code = Units::constant_to_code_units( 1/Units::cm3() );
+    per_cm3_in_code = Units::constant_to_code_units( Units::photon()/Units::cm3() );
 
     if (foreach_cell.get_amr_mesh().getMpiComm().MPI_Comm_rank() == 0) {
       if (!any_face)
@@ -226,7 +226,7 @@ public:
     // Background densities in supercomoving code units
     Kokkos::Array<real_t, MAX_UVB_GROUPS> Ng = interp_Ng(z);
     for (int g = 0; g < n_groups; ++g)
-      Ng[g] = Units::physical_to_supercomoving<Units::NumberDensity>(Ng[g] * per_cm3_in_code, aexp);
+      Ng[g] = Units::physical_to_supercomoving<Units::PhotonNumberDensity>(Ng[g] * per_cm3_in_code, aexp);
 
 
     std::vector<UserData::FieldAccessor_FieldInfo> Uout_infos;

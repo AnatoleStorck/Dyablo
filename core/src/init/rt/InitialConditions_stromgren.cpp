@@ -7,7 +7,7 @@ namespace dyablo {
     void compute_spawn_rate(ConfigMap& configMap, CosmoManager& cosmo_manager, Units::Density rho){
 
         using namespace Units;
-        using SpawnRate = decltype( 1/s() );
+        using SpawnRate = PhotonRate;
         auto& cu = Units::code_units();
 
         // Compute dx
@@ -27,7 +27,7 @@ namespace dyablo {
         auto n_h = n_b * dx * dx * dx;
 
         // Compute photon rate
-        real_t spawn_rate = (n_gamma * n_h / t_s).convert_to(cu.getUnit<SpawnRate>());
+        real_t spawn_rate = (n_gamma * photon() * n_h / t_s).convert_to(cu.getUnit<SpawnRate>());
         configMap.getValue<real_t>("stromgren", "spawn_rate", spawn_rate); // Actually writes to .ini
 
         // Compute Vmax and Rmax

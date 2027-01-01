@@ -55,6 +55,10 @@ int main(int argc, char *argv[])
     auto unit_temp = Units::Kelvin();
     auto unit_luminousIntensity = Units::candela();
 
+    auto unit_photon = Units::photon();
+    if( configMap.hasValue("units","photon_rate") )
+      unit_photon = configMap.getValue<Units::PhotonRate>("units", "photon_rate") * unit_time;
+
 
     Units::code_units_init( Units::UnitSystem(
         unit_time,
@@ -63,7 +67,8 @@ int main(int argc, char *argv[])
         unit_current,
         unit_temp,
         unit_mol,
-        unit_luminousIntensity
+        unit_luminousIntensity,
+        unit_photon
       ));
   }
   DyabloTimeLoop simulation( configMap );

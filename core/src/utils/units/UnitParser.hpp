@@ -8,7 +8,7 @@ namespace Units{
 
 struct UnitDims
 {
-    int Time, Length, Mass, Current, Temp, mol, LuminousIntensity;
+    int Time, Length, Mass, Current, Temp, mol, LuminousIntensity, Photon;
     template< int... Dims >
     static UnitDims from_unit( const Unit<Dims...>& u)
     {

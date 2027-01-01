@@ -181,6 +181,9 @@ public:
 
     ForeachCell::CellMetaData cells = foreach_cell.getCellMetaData();
 
+    // Number of photons in a code unit, to compare photons to atoms
+    real_t photon_cu = Units::code_units().getUnit<Units::Photon>().convert_to(Units::photon());
+
     real_t proton_mass_cu = Units::constant_to_code_units(Units::PROTON_MASS());
 
     if(!use_recombination) alphab = 0.0;
@@ -199,7 +202,7 @@ public:
       real_t nH = rho / proton_mass_cu;   
 
       // Local photon number density
-      real_t N = Uout.at(iCell_Uout, VarIndex_Chem::Ie_rad);
+      real_t N = Uout.at(iCell_Uout, VarIndex_Chem::Ie_rad) * photon_cu;
 
       // Local ionisation fraction
       real_t x_old = Uout.at(iCell_Uout, VarIndex_Chem::Irho_HII)/rho;
@@ -210,11 +213,11 @@ public:
       // Compute new N value (equation 5 from Aubert & Teyssier 2008)
       real_t N_new = N + beta*nH*nH*(1.0-xnew)*xnew*dt - alphab*nH*nH*xnew*xnew*dt - nH*(xnew-x_old);
 
-      // Avoid negative values
-      if(N_new<0) N_new = small_erad;
+      // Back to photon code units, avoid negative values
+      real_t e_rad_new = (N_new<0) ? small_erad : N_new / photon_cu;
 
       // Store results
-      Uout.at(iCell_Uout, VarIndex_Chem::Ie_rad) = N_new; 
+      Uout.at(iCell_Uout, VarIndex_Chem::Ie_rad) = e_rad_new; 
       Uout.at(iCell_Uout, VarIndex_Chem::Irho_HII) = rho * xnew;
 
       {
@@ -231,7 +234,7 @@ public:
         fz = fz/fact;
 
         real_t F = sqrt(fx*fx + fy*fy + fz*fz);
-        real_t Fred = F/(ctilde*N_new);
+        real_t Fred = F/(ctilde*e_rad_new);
 
         if(Fred > 1.0){
           fx = fx/Fred;
